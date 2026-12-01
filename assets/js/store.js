@@ -165,7 +165,7 @@
 
   function renderChips() {
     const db = RT.db();
-    const items = [{ id: 'all', name: 'كل الشموع' }].concat(db.categories.filter(c => RT.isVisible(c)));
+    const items = [{ id: 'all', name: 'كل المنتجات' }].concat(db.categories.filter(c => RT.isVisible(c)));
     els.chips.innerHTML = items.map(c =>
       `<button class="chip${state.cat === c.id ? ' is-active' : ''}" data-cat="${esc(c.id)}">${esc(c.name)}</button>`
     ).join('');
@@ -337,12 +337,12 @@
             ${choice ? `<div class="cart-item__choice">${esc(choice)}</div>` : ''}
             <div class="cart-item__price">${money(i.price)}</div>
             <div class="qty">
-              <button data-qty="dec" data-id="${esc(i.productId)}" data-scent="${esc(opts.scent || '')}" data-color="${esc(opts.color || '')}" aria-label="تقليل" ${i.qty <= 1 ? 'disabled' : ''}>−</button>
+              <button data-qty="dec" data-id="${esc(i.productId)}" data-scent="${esc(opts.scent || '')}" data-color="${esc(opts.color || '')}" data-custom="${esc(opts.custom || '')}" aria-label="تقليل" ${i.qty <= 1 ? 'disabled' : ''}>−</button>
               <span>${i.qty}</span>
-              <button data-qty="inc" data-id="${esc(i.productId)}" data-scent="${esc(opts.scent || '')}" data-color="${esc(opts.color || '')}" aria-label="زيادة" ${i.qty >= stock ? 'disabled' : ''}>+</button>
+              <button data-qty="inc" data-id="${esc(i.productId)}" data-scent="${esc(opts.scent || '')}" data-color="${esc(opts.color || '')}" data-custom="${esc(opts.custom || '')}" aria-label="زيادة" ${i.qty >= stock ? 'disabled' : ''}>+</button>
             </div>
           </div>
-          <button class="cart-item__remove" data-qty="rm" data-id="${esc(i.productId)}" data-scent="${esc(opts.scent || '')}" data-color="${esc(opts.color || '')}">إزالة</button>
+          <button class="cart-item__remove" data-qty="rm" data-id="${esc(i.productId)}" data-scent="${esc(opts.scent || '')}" data-color="${esc(opts.color || '')}" data-custom="${esc(opts.custom || '')}">إزالة</button>
         </div>`;
       }).join('');
 
@@ -422,6 +422,18 @@
     const images = (rawImages.length ? rawImages : [artFor(p)]).map(src => /^(https?:|data:image)/.test(src) ? src : artFor(p));
     const scents = RT.productScentOptions(p);
     const colors = RT.productColorOptions(p);
+    const allowCustom = RT.productAllowsCustom(p);
+    const isBridal = p.category === 'c5';
+    const isSoap = p.category === 'c6';
+    const customLabel = isBridal ? 'فكرة خاصة لمسكة العروس' : 'فكرة خاصة';
+    const tagline = isBridal
+      ? 'ورود طبيعية · تجهيز يدوي · تغليف هدايا'
+      : (isSoap ? 'مكونات طبيعية · صناعة يدوية · تغليف هدايا' : 'شمع صويا ١٠٠٪ · فتيل قطني · تغليف هدايا');
+    const metaRows = [];
+    if (p.weight && p.weight !== '—') metaRows.push(`<div><small>الوزن</small><strong>${esc(p.weight)}</strong></div>`);
+    if (p.burnTime && p.burnTime !== '—') metaRows.push(`<div><small>مدة الاحتراق</small><strong>${esc(p.burnTime)}</strong></div>`);
+    if (p.sku) metaRows.push(`<div><small>الرمز</small><strong>${esc(p.sku)}</strong></div>`);
+    metaRows.push(`<div><small>التوفر</small><strong>${out ? 'غير متوفر' : p.stock + ' قطعة'}</strong></div>`);
 
     $('#productDetail').innerHTML = `
       <div class="product-detail__media">
@@ -444,13 +456,12 @@
           ${optionButtons('scent', scents)}
           ${optionButtons('color', colors)}
         </div>` : ''}
-        <div class="product-detail__meta">
-          <div><small>الوزن</small><strong>${esc(p.weight)}</strong></div>
-          <div><small>مدة الاحتراق</small><strong>${esc(p.burnTime)}</strong></div>
-          <div><small>الرمز</small><strong>${esc(p.sku)}</strong></div>
-          <div><small>التوفر</small><strong>${out ? 'غير متوفر' : p.stock + ' قطعة'}</strong></div>
-        </div>
-        <span class="product-detail__stock ${out ? 'is-out' : ''}">${out ? 'سنعلمك عند توفره مجددًا' : 'شمع صويا ١٠٠٪ · فتيل قطني · تغليف هدايا'}</span>
+        ${allowCustom ? `<div class="product-custom">
+          <label for="productCustomNote">${esc(customLabel)} <small>اختياري</small></label>
+          <textarea id="productCustomNote" maxlength="500" rows="3" placeholder="اكتبي تفاصيل الفكرة: الألوان، النوع، الاسم، التغليف…"></textarea>
+        </div>` : ''}
+        <div class="product-detail__meta">${metaRows.join('')}</div>
+        <span class="product-detail__stock ${out ? 'is-out' : ''}">${out ? 'سنعلمك عند توفره مجددًا' : esc(tagline)}</span>
       </div>`;
 
     $('#productBuy').innerHTML = `
@@ -470,9 +481,15 @@
       </div>`;
     window.__modalQty = 1;
     window.__modalMax = Number(p.stock) || 0;
-    window.__modalChoices = { scent: '', color: '' };
+    window.__modalChoices = { scent: '', color: '', custom: '' };
     window.__modalImages = images;
     openModal('#productModal');
+    const customInput = $('#productCustomNote');
+    if (customInput) customInput.addEventListener('input', () => {
+      window.__modalChoices.custom = customInput.value.trim();
+      const summary = $('#modalChoiceSummary');
+      if (summary) summary.textContent = RT.choicesText({ options: window.__modalChoices });
+    });
   }
 
   /* ---------- النوافذ ---------- */
@@ -793,7 +810,7 @@
         e.preventDefault();
         const id = qty.getAttribute('data-id');
         const act = qty.getAttribute('data-qty');
-        const choices = { scent: qty.getAttribute('data-scent') || '', color: qty.getAttribute('data-color') || '' };
+        const choices = { scent: qty.getAttribute('data-scent') || '', color: qty.getAttribute('data-color') || '', custom: qty.getAttribute('data-custom') || '' };
         const key = RT.cartLineKey({ productId: id, options: choices });
         const cart = RT.activeCart(false);
         const line = cart && cart.items.find(i => RT.cartLineKey(i) === key);
@@ -820,7 +837,9 @@
         e.preventDefault();
         const id = modalAdd.getAttribute('data-modal-add');
         const product = productById(id);
-        const choices = window.__modalChoices || { scent: '', color: '' };
+        const choices = Object.assign({ scent: '', color: '', custom: '' }, window.__modalChoices || {});
+        const customField = $('#productCustomNote');
+        if (customField) choices.custom = customField.value.trim();
         if (product && RT.productHasOptions(product)) {
           if (RT.productScentOptions(product).length && !choices.scent) { toast('اختاري رائحة الشمع أولًا', true); return; }
           if (RT.productColorOptions(product).length && !choices.color) { toast('اختاري لون الشمع أولًا', true); return; }

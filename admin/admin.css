@@ -284,6 +284,8 @@ table.data .muted{color:var(--muted);font-size:.82rem}
 .order-number{font-weight:800;color:var(--rose-deep);white-space:nowrap}
 .customer-cell b{display:block;font-size:.88rem}
 .customer-cell small{color:var(--muted);font-size:.78rem;direction:ltr;display:inline-block}
+.source-tag{display:block;margin-top:3px;font-size:.68rem;font-weight:800;color:var(--muted);white-space:nowrap}
+.source-tag--remote{color:var(--info)}
 .items-table{width:100%;border-collapse:collapse;font-size:.87rem}
 .items-table th{text-align:start;padding:8px 10px;color:var(--muted);font-size:.75rem;border-bottom:1px solid var(--line)}
 .items-table td{padding:9px 10px;border-bottom:1px solid var(--line)}

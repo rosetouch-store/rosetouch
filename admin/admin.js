@@ -17,6 +17,8 @@
     ]},
     { group: "المتجر", items: [
       { id: "products", label: "المنتجات", icon: "i-box" },
+      { id: "bridal", label: "مسكات العرايس", icon: "i-star" },
+      { id: "soap", label: "الصابون", icon: "i-spark" },
       { id: "productOptions", label: "خيارات المنتجات", icon: "i-spark" },
       { id: "orders", label: "الطلبات", icon: "i-cart", badge: "orders" },
       { id: "carts", label: "السلات المتروكة", icon: "i-clock", badge: "carts" },
@@ -37,7 +39,7 @@
   ];
 
   const TITLES = {
-    dashboard:["لوحة التحكم","نظرة عامة"], products:["المتجر","المنتجات"], productOptions:["المتجر","خيارات المنتجات"], orders:["المتجر","الطلبات"],
+    dashboard:["لوحة التحكم","نظرة عامة"], products:["المتجر","المنتجات"], bridal:["المتجر","مسكات العرايس"], soap:["المتجر","الصابون"], productOptions:["المتجر","خيارات المنتجات"], orders:["المتجر","الطلبات"],
     carts:["المتجر","السلات المتروكة"], favors:["المتجر","التوزيعات"], messages:["المتجر","الرسائل"],
     categories:["المتجر","المجموعات"], offers:["المتجر","العروض"], reviews:["المتجر","آراء العملاء"],
     promo:["المتجر","شريط الإعلان"], shipping:["النظام","الشحن والتوصيل"], loyalty:["النظام","نظام الولاء"], settings:["النظام","إعدادات الموقع"],
@@ -46,15 +48,21 @@
 
   const state = {
     view: "dashboard",
-    productQuery: "", productCat: "all",
+    productQuery: "", productCat: "all", bridalQuery: "", soapQuery: "",
     orderStatus: "all", orderQuery: "",
-    remoteOrders: [], remoteOrderFilter: "all", remoteOrderQuery: "", remoteOrdersV2: false,
-    remoteMessages: [], remoteMsgFilter: "all", remoteMsgQuery: "", remoteMessagesV3: false,
+    msgStatus: "all", msgQuery: "",
+    remoteOrders: [], remoteOrdersV2: false, remoteOrdersError: false,
+    remoteMessages: [], remoteMessagesV3: false, remoteMessagesError: false,
     loyaltyRemoteOrders: [], loyaltyRemoteLoading: false, loyaltyRemoteError: false,
   };
 
   const REMOTE_ORDER_STATUSES = ["جديد", "مقروء", "قيد التجهيز", "تم الشحن", "مكتمل", "ملغي"];
   const REMOTE_STATUS_TONE = { "جديد": "gold", "مقروء": "blue", "قيد التجهيز": "warn", "تم الشحن": "blue", "مكتمل": "green", "ملغي": "red" };
+  const LOCAL_ORDER_KEYS = ["new", "processing", "shipped", "completed", "cancelled"];
+  const ALL_ORDER_FILTERS = [["all","الكل"],["new","جديد"],["read","مقروء"],["processing","قيد التجهيز"],["shipped","تم الشحن"],["completed","مكتمل"],["cancelled","ملغي"]];
+  const ALL_MSG_FILTERS = [["all","الكل"],["new","جديد"],["read","مقروء"]];
+  const UNIFIED_TONE = { new:"gold", read:"blue", processing:"warn", shipped:"blue", completed:"green", cancelled:"red" };
+
   function remoteStatus(row) {
     const v = String((row && row.status) || "").trim();
     return REMOTE_ORDER_STATUSES.indexOf(v) >= 0 ? v : "جديد";
@@ -65,6 +73,56 @@
   }
   function remoteMsgKey(row) {
     return String((row && row.createdAt) || "") + "|" + String((row && row.phone) || "");
+  }
+
+  /* توحيد المصادر في جدول واحد */
+  function orderNumber(o) { return String((o && (o.number || o.id)) || ""); }
+  function localOrderKey(o) { const s = String((o && o.status) || "new"); return LOCAL_ORDER_KEYS.indexOf(s) >= 0 ? s : "new"; }
+  function remoteOrderKey(r) {
+    return { "جديد":"new", "مقروء":"read", "قيد التجهيز":"processing", "تم الشحن":"shipped", "مكتمل":"completed", "ملغي":"cancelled" }[remoteStatus(r)] || "new";
+  }
+  function rowOrderKey(row) { return row.source === "remote" ? remoteOrderKey(row.data) : localOrderKey(row.data); }
+  function rowOrderLabel(row) { return row.source === "remote" ? remoteStatus(row.data) : statusLabel(localOrderKey(row.data)); }
+  function rowOrderTone(row) { return UNIFIED_TONE[rowOrderKey(row)] || "gray"; }
+  function orderSearchText(row) {
+    const o = row.data || {};
+    if (row.source === "remote") return [o.number, o.name, o.phone, o.area, o.address, o.itemsText].join(" ");
+    const c = o.customer || {};
+    return [o.number, o.id, c.name, c.phone, c.deliveryArea || c.city, c.address, (o.items || []).map(i => i.name).join(" ")].join(" ");
+  }
+  function mergedOrderRows() {
+    const remote = (state.remoteOrders || []).map(r => ({ source: "remote", data: r, id: String(r.number || "") }));
+    const remoteNumbers = new Set(remote.map(x => x.id));
+    const local = (db().orders || [])
+      .filter(o => !remoteNumbers.has(orderNumber(o)))
+      .map(o => ({ source: "local", data: o, id: String(o.id) }));
+    return remote.concat(local).sort((a, b) => new Date(b.data.createdAt || 0) - new Date(a.data.createdAt || 0));
+  }
+  function localMsgRead(m) { return !!(m && (m.read || String(m.status || "") === "مقروء")); }
+  function rowMsgKey(row) { return row.source === "remote" ? (remoteMsgStatus(row.data) === "مقروء" ? "read" : "new") : (localMsgRead(row.data) ? "read" : "new"); }
+  function rowMsgTone(row) { return UNIFIED_TONE[rowMsgKey(row)] || "gold"; }
+  function msgSearchText(row) {
+    const m = row.data || {};
+    return row.source === "remote" ? [m.name, m.phone, m.message].join(" ") : [m.name, m.phone, m.message].join(" ");
+  }
+  function mergedMessageRows() {
+    const remote = (state.remoteMessages || []).map(r => ({ source: "remote", data: r, id: remoteMsgKey(r) }));
+    const remoteKeys = new Set(remote.map(x => x.id));
+    const local = (db().messages || [])
+      .filter(m => !remoteKeys.has(String(m.createdAt || "") + "|" + String(m.phone || "")))
+      .map(m => ({ source: "local", data: m, id: String(m.id) }));
+    return remote.concat(local).sort((a, b) => new Date(b.data.createdAt || 0) - new Date(a.data.createdAt || 0));
+  }
+  function sourceTag(source) {
+    return source === "remote"
+      ? `<small class="source-tag source-tag--remote">Google Sheets</small>`
+      : `<small class="source-tag">هذا المتصفح</small>`;
+  }
+  function unifiedSaveLocal(msg) {
+    RT.commit();
+    if (msg) toast(msg, "success");
+    saveState(true);
+    renderNav();
   }
 
   function toast(message, type) {
@@ -161,7 +219,7 @@
     $("#pageCrumb").textContent = t[0];
     $("#pageTitle").textContent = t[1];
     const map = {
-      dashboard: renderDashboard, products: renderProducts, productOptions: renderProductOptions, orders: renderOrders, carts: renderCarts,
+      dashboard: renderDashboard, products: renderProducts, bridal: renderBridal, soap: renderSoap, productOptions: renderProductOptions, orders: renderOrders, carts: renderCarts,
       favors: renderFavors, messages: renderMessages, categories: renderCategories, offers: renderOffers,
       reviews: renderReviews, promo: renderPromo, shipping: renderShipping, loyalty: renderLoyalty, settings: renderSettings,
       account: renderAccount, backup: renderBackup,
@@ -245,30 +303,13 @@
 
   /* Orders */
   function renderOrders(){
-    const all = db().orders||[];
-    let list = all.slice();
-    if (state.orderStatus!=='all') list = list.filter(o=>o.status===state.orderStatus);
-    const q = (state.orderQuery||'').trim().toLowerCase();
-    if (q) list = list.filter(o => (o.number||o.id||'').toLowerCase().includes(q) || (o.customer?.name||'').toLowerCase().includes(q) || (o.customer?.phone||'').includes(q));
-    const counts = {all: all.length, new:0, processing:0, shipped:0, completed:0, cancelled:0};
-    all.forEach(o=>{ if(counts[o.status]!=null) counts[o.status]++; });
     $("#content").innerHTML =
-      pageHead('الطلبات','تابع الطلبات الحقيقية، غيّر حالتها، وتواصل مع العملاء مباشرة.', `<button class="btn btn--ghost" type="button" id="exportOrdersBtn">${icon('i-download')} تصدير CSV</button>`) +
-      `<div class="card"><div class="card__head"><h2>${icon('i-database')} طلبات الزبائن — Google Sheets</h2><span class="badge badge--green" id="remoteOrdersCountBadge">…</span><span class="spacer"></span>${RT.settings().sheetsSheetUrl?`<a class="btn btn--ghost btn--sm" href="${esc(RT.settings().sheetsSheetUrl)}" target="_blank" rel="noopener">${icon('i-external')} فتح الجدول</a>`:''}<button class="btn btn--ghost btn--sm" type="button" id="refreshRemoteOrders">${icon('i-refresh')} تحديث</button></div>
-        <div class="card__body card__body--flush"><div class="note" style="margin:14px">${icon('i-check')}<span>هذه هي الطلبات الحقيقية الواردة من الزوار. تُحفظ تلقائيًا في Google Sheets وتظهر هنا من أي جهاز.</span></div><div id="remoteOrdersBox"></div></div></div>` +
-      `<div class="card" style="margin-top:18px"><div class="card__head"><h2>طلبات هذا المتصفح (محلية)</h2><span class="badge badge--gray">${all.length}</span><span class="spacer"></span></div>
-        <div class="toolbar">
-          <div class="toolbar__search">${icon('i-search')}<input type="search" id="orderSearch" placeholder="رقم الطلب، الاسم، الهاتف…" value="${esc(state.orderQuery)}"></div>
-          <div class="chips">
-            ${[['all','الكل'],['new','جديد'],['processing','قيد التجهيز'],['shipped','تم الشحن'],['completed','مكتمل'],['cancelled','ملغي']].map(([k,l])=>`<button class="chip ${state.orderStatus===k?'is-active':''}" type="button" data-status="${k}">${l}<b>${counts[k]||0}</b></button>`).join('')}
-          </div>
-        </div>
-        <div class="card__body card__body--flush">${list.length?ordersTable(list,false):emptyState('i-cart','لا توجد طلبات محلية مطابقة','لا توجد طلبات مطابقة للبحث/الحالة الحالية. الطلبات الحقيقية في القسم أعلاه.')}</div></div>`;
-    $("#orderSearch")?.addEventListener('input', e=>{ state.orderQuery=e.target.value; renderOrders(); });
-    $$('[data-status]').forEach(b=>b.addEventListener('click',()=>{ state.orderStatus=b.dataset.status; renderOrders(); }));
-    $("#exportOrdersBtn")?.addEventListener('click', exportOrdersCSV);
-    bindOrdersTable();
-    $('#refreshRemoteOrders')?.addEventListener('click', loadRemoteOrders);
+      pageHead('الطلبات','جدول واحد لكل الطلبات: طلبات Google Sheets والطلبات المحلية، مع البحث والتصفية وتغيير الحالة.', `<button class="btn btn--ghost" type="button" id="exportOrdersBtn">${icon('i-download')} تصدير CSV</button>`) +
+      `<div class="card"><div class="card__head"><h2>${icon('i-database')} جميع الطلبات</h2><span class="badge badge--green" id="ordersCountBadge">…</span><span class="spacer"></span>${RT.settings().sheetsSheetUrl?`<a class="btn btn--ghost btn--sm" href="${esc(RT.settings().sheetsSheetUrl)}" target="_blank" rel="noopener">${icon('i-external')} فتح الجدول</a>`:''}<button class="btn btn--ghost btn--sm" type="button" id="refreshOrdersBtn">${icon('i-refresh')} تحديث</button></div>
+        <div class="card__body card__body--flush"><div id="ordersBox"></div></div></div>`;
+    $('#refreshOrdersBtn')?.addEventListener('click', loadRemoteOrders);
+    $('#exportOrdersBtn')?.addEventListener('click', exportOrdersCSV);
+    paintUnifiedOrders();
     loadRemoteOrders();
   }
   function openOrderModal(id){
@@ -280,7 +321,7 @@
         <div class="detail-block"><h4>الدفع والحالة</h4><p>الدفع: ${esc(o.payment||'-')}</p><p>الشحن: ${money(o.shipping||0)}</p><p>الإجمالي: <b>${money(o.total||0)}</b></p><label class="field" style="margin-top:8px"><span>تغيير الحالة</span><select id="omStatus">${statuses.map(s=>`<option value="${s}" ${o.status===s?'selected':''}>${esc(statusLabel(s))}</option>`).join('')}</select></label></div>
       </div>
       <div class="table-wrap"><table class="items-table"><thead><tr><th>المنتج</th><th>الكمية</th><th>السعر</th><th>المجموع</th></tr></thead><tbody>
-        ${(o.items||[]).map(i=>`<tr><td>${esc(i.name)}</td><td class="num">${esc(i.qty)}</td><td class="num">${money(i.price)}</td><td class="num strong">${money((Number(i.price)||0)*(Number(i.qty)||0))}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">لا توجد عناصر</td></tr>'}
+        ${(o.items||[]).map(i=>{ const choice=RT.choicesText(i); return `<tr><td>${esc(i.name)}${choice?`<small class="muted" style="display:block;margin-top:3px">${esc(choice)}</small>`:''}</td><td class="num">${esc(i.qty)}</td><td class="num">${money(i.price)}</td><td class="num strong">${money((Number(i.price)||0)*(Number(i.qty)||0))}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">لا توجد عناصر</td></tr>'}
       </tbody><tfoot><tr><td colspan="3">الإجمالي</td><td class="num">${money(o.total||0)}</td></tr></tfoot></table></div>
       ${o.note?`<div class="note mt-14">${icon('i-alert')}<span><b>ملاحظة:</b> ${esc(o.note)}</span></div>`:''}
       <div class="modal__actions">
@@ -294,87 +335,143 @@
     $('[data-close]', $("#modalContent")).onclick=closeModal;
   }
   function exportOrdersCSV(){
-    const rows=[["number","date","customer","phone","city","total","status","payment"]];
-    (db().orders||[]).forEach(o=>rows.push([o.number||o.id, o.createdAt||'', o.customer?.name||'', o.customer?.phone||'', o.customer?.city||'', o.total||0, o.status||'', o.payment||'']));
+    const rows=[["number","date","customer","phone","area","total","status","payment","source"]];
+    mergedOrderRows().forEach(row=>{
+      const o=row.data||{}, c=o.customer||{};
+      rows.push([o.number||o.id, o.createdAt||'', row.source==='remote'?(o.name||''):(c.name||''), row.source==='remote'?(o.phone||''):(c.phone||''), row.source==='remote'?(o.area||''):(c.deliveryArea||c.city||''), o.total||0, rowOrderLabel(row), o.payment||'', row.source==='remote'?'Google Sheets':'local']);
+    });
     const csv = rows.map(r=>r.map(v=>`"${String(v==null?'':v).replace(/"/g,'""')}"`).join(',')).join('\n');
     downloadFile('orders.csv', '\ufeff'+csv, 'text/csv;charset=utf-8');
   }
 
-  /* Remote orders/messages via Google Sheets (JSONP) */
+  /* Remote orders/messages via Google Sheets (JSONP) — جدول موحّد للمصادر */
   function loadRemoteOrders(){
-    const box = $('#remoteOrdersBox'); if (!box) return;
+    const box = $('#ordersBox'); if (!box) return;
     const s = RT.settings();
-    const badge = $('#remoteOrdersCountBadge');
-    if (!s.sheetsApiUrl) { if (badge) badge.textContent = 'غير مربوط'; box.innerHTML = emptyState('i-alert','لم يتم ربط Google Sheets','أضف رابط المزامنة من «إعدادات الموقع» ليظهر هنا طلبات الزبائن الحقيقية.'); return; }
-    box.innerHTML = '<div class="empty"><h3>جارٍ تحميل الطلبات…</h3></div>';
+    const badge = $('#ordersCountBadge');
+    if (!s.sheetsApiUrl) {
+      state.remoteOrders = []; state.remoteOrdersError = false;
+      if (badge) badge.textContent = 'محلية فقط';
+      paintUnifiedOrders(); return;
+    }
+    if (badge) badge.textContent = 'جارٍ التحديث…';
     RT.fetchRemote('orders').then(res=>{
       state.remoteOrdersV2 = !!(res && Number(res.v) >= 2);
       state.remoteOrders = ((res && res.rows) || []).slice().reverse();
-      paintRemoteOrders();
-    }).catch(err=>{
-      if (badge) badge.textContent = 'تعذر الجلب';
-      box.innerHTML = `<div class="note" style="margin:16px">${icon('i-alert')}<span>تعذر جلب الطلبات: ${esc(err.message||'')} — تأكد من نشر Apps Script بصلاحية «Anyone».</span></div>`;
+      state.remoteOrdersError = false;
+      paintUnifiedOrders();
+    }).catch(()=>{
+      state.remoteOrders = [];
+      state.remoteOrdersError = true;
+      paintUnifiedOrders();
     });
   }
 
-  function paintRemoteOrders(focusSearch){
-    const box = $('#remoteOrdersBox'); if (!box) return;
-    const all = state.remoteOrders || [];
-    const badge = $('#remoteOrdersCountBadge');
+  function orderStatusControl(row){
+    if (row.source === 'remote' && !state.remoteOrdersV2) {
+      return `<span class="badge badge--${REMOTE_STATUS_TONE[remoteStatus(row.data)] || 'gray'}">${esc(remoteStatus(row.data))}</span>`;
+    }
+    const options = row.source === 'remote'
+      ? REMOTE_ORDER_STATUSES.map(x => `<option value="${esc(x)}" ${x === remoteStatus(row.data) ? 'selected' : ''}>${esc(x)}</option>`).join('')
+      : LOCAL_ORDER_KEYS.map(x => `<option value="${x}" ${x === localOrderKey(row.data) ? 'selected' : ''}>${esc(statusLabel(x))}</option>`).join('');
+    return `<select class="status-select status-select--${rowOrderTone(row)}" data-u-order-status="${esc(row.source)}" data-u-order-id="${esc(row.id)}" aria-label="حالة الطلب">${options}</select>`;
+  }
+
+  function paintUnifiedOrders(focusSearch){
+    const box = $('#ordersBox'); if (!box) return;
+    const all = mergedOrderRows();
+    const badge = $('#ordersCountBadge');
     if (badge) badge.textContent = all.length ? all.length + ' طلب' : 'لا طلبات';
-    if (!all.length) { box.innerHTML = emptyState('i-cart','لا توجد طلبات في الجدول بعد','ستظهر هنا الطلبات الجديدة لحظة وصولها.'); return; }
     const counts = { all: all.length };
-    REMOTE_ORDER_STATUSES.forEach(s => { counts[s] = 0; });
-    all.forEach(r => { const s = remoteStatus(r); counts[s] = (counts[s] || 0) + 1; });
-    const filter = state.remoteOrderFilter || 'all';
-    const q = (state.remoteOrderQuery || '').trim().toLowerCase();
-    const searched = q ? all.filter(r => [r.number, r.name, r.phone, r.area, r.address, r.itemsText].some(v => String(v || '').toLowerCase().includes(q))) : all;
-    const list = filter === 'all' ? searched : searched.filter(r => remoteStatus(r) === filter);
-    const chips = [['all','الكل']].concat(REMOTE_ORDER_STATUSES.map(s => [s, s]))
-      .map(([k, l]) => `<button class="chip ${filter === k ? 'is-active' : ''}" type="button" data-remote-filter="${esc(k)}">${esc(l)}<b>${counts[k] || 0}</b></button>`)
-      .join('');
+    ALL_ORDER_FILTERS.slice(1).forEach(([k]) => { counts[k] = 0; });
+    all.forEach(row => { const k = rowOrderKey(row); counts[k] = (counts[k] || 0) + 1; });
+    const filter = state.orderStatus || 'all';
+    const q = (state.orderQuery || '').trim().toLowerCase();
+    const searched = q ? all.filter(row => orderSearchText(row).toLowerCase().includes(q)) : all;
+    const list = filter === 'all' ? searched : searched.filter(row => rowOrderKey(row) === filter);
+    const chips = ALL_ORDER_FILTERS.map(([k, l]) => `<button class="chip ${filter === k ? 'is-active' : ''}" type="button" data-u-order-filter="${esc(k)}">${esc(l)}<b>${counts[k] || 0}</b></button>`).join('');
+    const s = RT.settings();
+    const notes = [];
+    if (!s.sheetsApiUrl) notes.push('لم يتم ربط Google Sheets — تظهر الطلبات المحلية لهذا المتصفح فقط. أضف الرابط من «إعدادات الموقع».');
+    else if (state.remoteOrdersError) notes.push('تعذر جلب طلبات Google Sheets؛ تظهر البيانات المحلية فقط. تأكد من نشر Apps Script بصلاحية «Anyone».');
+    else if (!state.remoteOrdersV2) notes.push('النسخة المنشورة من Apps Script للقراءة فقط؛ حدّثها إلى الإصدار v3 لتفعيل تغيير الحالة والحذف.');
     box.innerHTML =
       `<div class="toolbar" style="padding:12px 16px">
-        <div class="toolbar__search">${icon('i-search')}<input type="search" id="remoteOrderSearch" placeholder="رقم الطلب، الاسم، الهاتف…" value="${esc(state.remoteOrderQuery || '')}"></div>
+        <div class="toolbar__search">${icon('i-search')}<input type="search" id="unifiedOrderSearch" placeholder="رقم الطلب، الاسم، الهاتف…" value="${esc(state.orderQuery || '')}"></div>
         <div class="chips">${chips}</div>
       </div>` +
-      (state.remoteOrdersV2 ? '' : `<div class="note" style="margin:12px 16px">${icon('i-alert')}<span>لتغيير حالة الطلب أو حذفه، حدّث كود Apps Script إلى الإصدار الجديد ثم أعد النشر (Deploy → Manage deployments → New version). حاليًا يمكنك العرض فقط.</span></div>`) +
+      notes.map(n => `<div class="note" style="margin:12px 16px">${icon('i-alert')}<span>${esc(n)}</span></div>`).join('') +
       (list.length
         ? `<div class="table-wrap"><table class="data"><thead><tr>
             <th>التاريخ</th><th>الرقم</th><th>العميل</th><th>المنطقة</th><th>المنتجات</th><th>الإجمالي</th><th>الحالة</th><th></th>
           </tr></thead><tbody>` +
-          list.map(r => {
-            const st = remoteStatus(r);
+          list.map(row => {
+            const o = row.data || {};
+            const remote = row.source === 'remote';
+            const customer = remote ? (o.name || '—') : ((o.customer && o.customer.name) || '—');
+            const phone = remote ? (o.phone || '') : ((o.customer && o.customer.phone) || '');
+            const area = remote ? (o.area || '—') : (((o.customer && (o.customer.deliveryArea || o.customer.city)) || '—'));
+            const items = remote ? (o.itemsText || '—') : ((o.items || []).map(i => `${i.name} ×${i.qty || 1}`).join('، ') || '—');
+            const number = remote ? (o.number || '—') : (o.number || o.id || '—');
+            const canDelete = remote ? state.remoteOrdersV2 : true;
             return `<tr>
-              <td class="muted num">${esc(r.createdAt ? fmtDate(r.createdAt) : '')}</td>
-              <td><span class="order-number">${esc(r.number || '—')}</span></td>
-              <td><div class="customer-cell"><b>${esc(r.name || '—')}</b><small dir="ltr">${esc(r.phone || '')}</small></div></td>
-              <td>${esc(r.area || '—')}</td>
-              <td class="muted">${esc(r.itemsText || '—')}</td>
-              <td class="num strong">${money(r.total || 0)}</td>
-              <td>${state.remoteOrdersV2
-                ? `<select class="status-select status-select--${REMOTE_STATUS_TONE[st] || 'gray'}" data-remote-status="${esc(r.number || '')}" aria-label="حالة الطلب">${REMOTE_ORDER_STATUSES.map(o => `<option value="${esc(o)}" ${o === st ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
-                : `<span class="badge badge--${REMOTE_STATUS_TONE[st] || 'gray'}">${esc(st)}</span>`}</td>
+              <td class="muted num">${esc(o.createdAt ? fmtDate(o.createdAt) : '')}</td>
+              <td><span class="order-number">${esc(number)}</span>${sourceTag(row.source)}</td>
+              <td><div class="customer-cell"><b>${esc(customer)}</b><small dir="ltr">${esc(phone)}</small></div></td>
+              <td>${esc(area)}</td>
+              <td class="muted">${esc(items)}</td>
+              <td class="num strong">${money(o.total || 0)}</td>
+              <td>${orderStatusControl(row)}</td>
               <td class="cell-actions"><div class="row-actions">
-                <button class="icon-btn" type="button" data-remote-view="${esc(r.number || '')}" title="تفاصيل الطلب">${icon('i-eye')}</button>
-                ${r.phone ? `<a class="icon-btn" href="https://wa.me/${esc(String(r.phone).replace(/[^0-9]/g,''))}" target="_blank" rel="noopener" title="واتساب">${icon('i-whatsapp')}</a>` : ''}
-                ${state.remoteOrdersV2
-                  ? `<button class="icon-btn danger" type="button" data-remote-del="${esc(r.number || '')}" title="حذف الطلب">${icon('i-trash')}</button>`
+                <button class="icon-btn" type="button" data-u-order-view="${esc(row.source)}:${esc(row.id)}" title="تفاصيل الطلب">${icon('i-eye')}</button>
+                ${phone ? `<a class="icon-btn" href="https://wa.me/${esc(String(phone).replace(/[^0-9]/g,''))}" target="_blank" rel="noopener" title="واتساب">${icon('i-whatsapp')}</a>` : ''}
+                ${canDelete
+                  ? `<button class="icon-btn danger" type="button" data-u-order-del="${esc(row.source)}:${esc(row.id)}" title="حذف الطلب">${icon('i-trash')}</button>`
                   : `<button class="icon-btn" type="button" disabled title="حدّث كود Apps Script لتفعيل الحذف">${icon('i-trash')}</button>`}
               </div></td>
             </tr>`;
           }).join('') +
           `</tbody></table></div>`
         : `<div class="empty" style="padding:26px"><h3>لا توجد طلبات مطابقة</h3><p>جرّبي كلمة بحث أخرى أو اختاري «الكل».</p></div>`);
-    $$('[data-remote-filter]').forEach(b => b.addEventListener('click', () => { state.remoteOrderFilter = b.dataset.remoteFilter; paintRemoteOrders(); }));
-    const search = $('#remoteOrderSearch');
+    $$('[data-u-order-filter]', box).forEach(b => b.addEventListener('click', () => { state.orderStatus = b.dataset.uOrderFilter; paintUnifiedOrders(); }));
+    const search = $('#unifiedOrderSearch', box);
     if (search) {
-      search.addEventListener('input', () => { state.remoteOrderQuery = search.value; paintRemoteOrders(true); });
+      search.addEventListener('input', () => { state.orderQuery = search.value; paintUnifiedOrders(true); });
       if (focusSearch) { search.focus(); const v = search.value; try { search.setSelectionRange(v.length, v.length); } catch (e) { /* ignore */ } }
     }
-    $$('[data-remote-status]').forEach(sel => sel.addEventListener('change', () => updateRemoteOrderStatus(sel.dataset.remoteStatus, sel.value)));
-    $$('[data-remote-del]').forEach(b => b.addEventListener('click', () => deleteRemoteOrder(b.dataset.remoteDel)));
-    $$('[data-remote-view]').forEach(b => b.addEventListener('click', () => showRemoteOrder(b.dataset.remoteView)));
+    $$('[data-u-order-status]', box).forEach(sel => sel.addEventListener('change', () => updateUnifiedOrderStatus(sel.dataset.uOrderStatus, sel.dataset.uOrderId, sel.value)));
+    $$('[data-u-order-view]', box).forEach(b => b.addEventListener('click', () => {
+      const [source, id] = b.dataset.uOrderView.split(/:(.*)/);
+      showUnifiedOrder(source, id);
+    }));
+    $$('[data-u-order-del]', box).forEach(b => b.addEventListener('click', () => {
+      const [source, id] = b.dataset.uOrderDel.split(/:(.*)/);
+      deleteUnifiedOrder(source, id);
+    }));
+  }
+
+  function updateUnifiedOrderStatus(source, id, value){
+    if (source === 'remote') { updateRemoteOrderStatus(id, value); return; }
+    const o = (db().orders || []).find(x => String(x.id) === String(id));
+    if (!o) return;
+    o.status = value;
+    o.updatedAt = new Date().toISOString();
+    unifiedSaveLocal('تم تحديث حالة الطلب إلى «' + statusLabel(value) + '»');
+    paintUnifiedOrders();
+  }
+
+  function deleteUnifiedOrder(source, id){
+    if (source === 'remote') { deleteRemoteOrder(id); return; }
+    if (!confirm('حذف هذا الطلب من هذا المتصفح؟')) return;
+    const d = db();
+    d.orders = (d.orders || []).filter(x => String(x.id) !== String(id));
+    unifiedSaveLocal('تم حذف الطلب');
+    paintUnifiedOrders();
+  }
+
+  function showUnifiedOrder(source, id){
+    if (source === 'remote') showRemoteOrder(id);
+    else openOrderModal(id);
   }
 
   function updateRemoteOrderStatus(number, status){
@@ -382,9 +479,9 @@
     const row = (state.remoteOrders || []).find(r => String(r.number) === String(number));
     if (row) row.status = status;
     if (RT.pushRemote) { try { RT.pushRemote('updateOrder', { number: number, status: status }); } catch (e) { /* ignore */ } }
-    paintRemoteOrders();
+    paintUnifiedOrders();
     toast('تم تحديث حالة الطلب إلى «' + status + '»');
-    setTimeout(() => { if ($('#remoteOrdersBox')) loadRemoteOrders(); }, 2600);
+    setTimeout(() => { if ($('#ordersBox')) loadRemoteOrders(); }, 2600);
   }
 
   function deleteRemoteOrder(number){
@@ -392,9 +489,9 @@
     if (!confirm('حذف الطلب ' + number + ' من جدول Google نهائيًا؟\nلا يمكن التراجع عن الحذف.')) return;
     state.remoteOrders = (state.remoteOrders || []).filter(r => String(r.number) !== String(number));
     if (RT.pushRemote) { try { RT.pushRemote('deleteOrder', { number: number }); } catch (e) { /* ignore */ } }
-    paintRemoteOrders();
+    paintUnifiedOrders();
     toast('تم حذف الطلب من الجدول');
-    setTimeout(() => { if ($('#remoteOrdersBox')) loadRemoteOrders(); }, 2600);
+    setTimeout(() => { if ($('#ordersBox')) loadRemoteOrders(); }, 2600);
   }
 
   function showRemoteOrder(number){
@@ -433,76 +530,153 @@
     $('#modalRemoteStatus')?.addEventListener('change', (e) => { updateRemoteOrderStatus(e.target.dataset.num, e.target.value); closeModal(); });
   }
   function loadRemoteMessages(){
-    const box = $('#remoteMsgsBox'); if (!box) return;
+    const box = $('#messagesBox'); if (!box) return;
     const s = RT.settings();
-    const badge = $('#remoteMsgsCountBadge');
-    if (!s.sheetsApiUrl) { if (badge) badge.textContent = 'غير مربوط'; box.innerHTML = emptyState('i-alert','لم يتم ربط Google Sheets','أضف رابط المزامنة من «إعدادات الموقع» ليظهر هنا رسائل الزبائن.'); return; }
-    box.innerHTML = '<div class="empty"><h3>جارٍ تحميل الرسائل…</h3></div>';
+    const badge = $('#messagesCountBadge');
+    if (!s.sheetsApiUrl) {
+      state.remoteMessages = []; state.remoteMessagesError = false;
+      if (badge) badge.textContent = 'محلية فقط';
+      paintUnifiedMessages(); return;
+    }
+    if (badge) badge.textContent = 'جارٍ التحديث…';
     RT.fetchRemote('messages').then(res=>{
       state.remoteMessagesV3 = !!(res && Number(res.v) >= 3);
       state.remoteMessages = ((res && res.rows) || []).slice().reverse();
-      paintRemoteMessages();
-    }).catch(err=>{
-      if (badge) badge.textContent = 'تعذر الجلب';
-      box.innerHTML = `<div class="note" style="margin:16px">${icon('i-alert')}<span>تعذر جلب الرسائل: ${esc(err.message||'')}</span></div>`;
+      state.remoteMessagesError = false;
+      paintUnifiedMessages();
+    }).catch(()=>{
+      state.remoteMessages = [];
+      state.remoteMessagesError = true;
+      paintUnifiedMessages();
     });
   }
 
-  function paintRemoteMessages(focusSearch){
-    const box = $('#remoteMsgsBox'); if (!box) return;
-    const all = state.remoteMessages || [];
-    const badge = $('#remoteMsgsCountBadge');
+  function msgStatusControl(row){
+    const key = rowMsgKey(row);
+    if (row.source === 'remote' && !state.remoteMessagesV3) {
+      return `<span class="badge badge--${key === 'read' ? 'blue' : 'gold'}">${key === 'read' ? 'مقروء' : 'جديد'}</span>`;
+    }
+    const options = row.source === 'remote'
+      ? `<option value="جديد" ${key === 'new' ? 'selected' : ''}>جديد</option><option value="مقروء" ${key === 'read' ? 'selected' : ''}>مقروء</option>`
+      : `<option value="new" ${key === 'new' ? 'selected' : ''}>جديد</option><option value="read" ${key === 'read' ? 'selected' : ''}>مقروء</option>`;
+    return `<select class="status-select status-select--${rowMsgTone(row)}" data-u-msg-status="${esc(row.source)}" data-u-msg-id="${esc(row.id)}" aria-label="حالة الرسالة">${options}</select>`;
+  }
+
+  function paintUnifiedMessages(focusSearch){
+    const box = $('#messagesBox'); if (!box) return;
+    const all = mergedMessageRows();
+    const badge = $('#messagesCountBadge');
     if (badge) badge.textContent = all.length ? all.length + ' رسالة' : 'لا رسائل';
-    if (!all.length) { box.innerHTML = emptyState('i-send','لا توجد رسائل في الجدول بعد','ستظهر هنا رسائل الزبائن الجديدة.'); return; }
-    const counts = { all: all.length, 'جديد': 0, 'مقروء': 0 };
-    all.forEach(r => { counts[remoteMsgStatus(r)]++; });
-    const filter = state.remoteMsgFilter || 'all';
-    const q = (state.remoteMsgQuery || '').trim().toLowerCase();
-    const searched = q ? all.filter(r => [r.name, r.phone, r.message].some(v => String(v || '').toLowerCase().includes(q))) : all;
-    const list = filter === 'all' ? searched : searched.filter(r => remoteMsgStatus(r) === filter);
-    const chips = [['all','الكل']].concat(REMOTE_MSG_STATUSES.map(s => [s, s]))
-      .map(([k, l]) => `<button class="chip ${filter === k ? 'is-active' : ''}" type="button" data-msg-filter="${esc(k)}">${esc(l)}<b>${counts[k] || 0}</b></button>`)
-      .join('');
+    const counts = { all: all.length, new: 0, read: 0 };
+    all.forEach(row => { counts[rowMsgKey(row)]++; });
+    const filter = state.msgStatus || 'all';
+    const q = (state.msgQuery || '').trim().toLowerCase();
+    const searched = q ? all.filter(row => msgSearchText(row).toLowerCase().includes(q)) : all;
+    const list = filter === 'all' ? searched : searched.filter(row => rowMsgKey(row) === filter);
+    const chips = ALL_MSG_FILTERS.map(([k, l]) => `<button class="chip ${filter === k ? 'is-active' : ''}" type="button" data-u-msg-filter="${esc(k)}">${esc(l)}<b>${counts[k] || 0}</b></button>`).join('');
+    const s = RT.settings();
+    const notes = [];
+    if (!s.sheetsApiUrl) notes.push('لم يتم ربط Google Sheets — تظهر الرسائل المحلية لهذا المتصفح فقط. أضف الرابط من «إعدادات الموقع».');
+    else if (state.remoteMessagesError) notes.push('تعذر جلب رسائل Google Sheets؛ تظهر البيانات المحلية فقط. تأكد من نشر Apps Script بصلاحية «Anyone».');
+    else if (!state.remoteMessagesV3) notes.push('النسخة المنشورة من Apps Script للقراءة فقط؛ حدّثها إلى الإصدار v3 لتفعيل تعليم الرسائل كمقروءة وحذفها.');
     box.innerHTML =
       `<div class="toolbar" style="padding:12px 16px">
-        <div class="toolbar__search">${icon('i-search')}<input type="search" id="remoteMsgSearch" placeholder="الاسم، الهاتف، نص الرسالة…" value="${esc(state.remoteMsgQuery || '')}"></div>
+        <div class="toolbar__search">${icon('i-search')}<input type="search" id="unifiedMsgSearch" placeholder="الاسم، الهاتف، نص الرسالة…" value="${esc(state.msgQuery || '')}"></div>
         <div class="chips">${chips}</div>
       </div>` +
-      (state.remoteMessagesV3 ? '' : `<div class="note" style="margin:12px 16px">${icon('i-alert')}<span>لتعليم الرسالة كمقروءة أو حذفها، حدّث كود Apps Script إلى الإصدار الجديد ثم أعد النشر (Deploy → Manage deployments → New version). حاليًا يمكنك العرض فقط.</span></div>`) +
+      notes.map(n => `<div class="note" style="margin:12px 16px">${icon('i-alert')}<span>${esc(n)}</span></div>`).join('') +
       (list.length
         ? `<div class="table-wrap"><table class="data"><thead><tr>
             <th>التاريخ</th><th>المرسل</th><th>الرسالة</th><th>الحالة</th><th></th>
           </tr></thead><tbody>` +
-          list.map(r => {
-            const st = remoteMsgStatus(r);
-            const key = remoteMsgKey(r);
+          list.map(row => {
+            const m = row.data || {};
+            const remote = row.source === 'remote';
+            const canDelete = remote ? state.remoteMessagesV3 : true;
             return `<tr>
-              <td class="muted num">${esc(r.createdAt ? fmtDate(r.createdAt) : '')}</td>
-              <td><div class="customer-cell"><b>${esc(r.name || '—')}</b><small dir="ltr">${esc(r.phone || '')}</small></div></td>
-              <td class="msg-preview">${esc(r.message || '—')}</td>
-              <td>${state.remoteMessagesV3
-                ? `<select class="status-select status-select--${st === 'مقروء' ? 'blue' : 'gold'}" data-msg-status="${esc(key)}" aria-label="حالة الرسالة">${REMOTE_MSG_STATUSES.map(o => `<option value="${esc(o)}" ${o === st ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`
-                : `<span class="badge badge--${st === 'مقروء' ? 'blue' : 'gold'}">${esc(st)}</span>`}</td>
+              <td class="muted num">${esc(m.createdAt ? fmtDate(m.createdAt) : '')}</td>
+              <td><div class="customer-cell"><b>${esc(m.name || '—')}</b><small dir="ltr">${esc(m.phone || '')}</small>${sourceTag(row.source)}</div></td>
+              <td class="msg-preview">${esc(m.message || '—')}</td>
+              <td>${msgStatusControl(row)}</td>
               <td class="cell-actions"><div class="row-actions">
-                <button class="icon-btn" type="button" data-msg-view="${esc(key)}" title="قراءة الرسالة كاملة">${icon('i-eye')}</button>
-                ${r.phone ? `<a class="icon-btn" href="https://wa.me/${esc(String(r.phone).replace(/[^0-9]/g,''))}" target="_blank" rel="noopener" title="واتساب">${icon('i-whatsapp')}</a>` : ''}
-                ${state.remoteMessagesV3
-                  ? `<button class="icon-btn danger" type="button" data-msg-del="${esc(key)}" title="حذف الرسالة">${icon('i-trash')}</button>`
+                <button class="icon-btn" type="button" data-u-msg-view="${esc(row.source)}:${esc(row.id)}" title="قراءة الرسالة كاملة">${icon('i-eye')}</button>
+                ${m.phone ? `<a class="icon-btn" href="https://wa.me/${esc(String(m.phone).replace(/[^0-9]/g,''))}" target="_blank" rel="noopener" title="واتساب">${icon('i-whatsapp')}</a>` : ''}
+                ${canDelete
+                  ? `<button class="icon-btn danger" type="button" data-u-msg-del="${esc(row.source)}:${esc(row.id)}" title="حذف الرسالة">${icon('i-trash')}</button>`
                   : `<button class="icon-btn" type="button" disabled title="حدّث كود Apps Script لتفعيل الحذف">${icon('i-trash')}</button>`}
               </div></td>
             </tr>`;
           }).join('') +
           `</tbody></table></div>`
         : `<div class="empty" style="padding:26px"><h3>لا توجد رسائل مطابقة</h3><p>جرّبي كلمة بحث أخرى أو اختاري «الكل».</p></div>`);
-    $$('[data-msg-filter]').forEach(b => b.addEventListener('click', () => { state.remoteMsgFilter = b.dataset.msgFilter; paintRemoteMessages(); }));
-    const search = $('#remoteMsgSearch');
+    $$('[data-u-msg-filter]', box).forEach(b => b.addEventListener('click', () => { state.msgStatus = b.dataset.uMsgFilter; paintUnifiedMessages(); }));
+    const search = $('#unifiedMsgSearch', box);
     if (search) {
-      search.addEventListener('input', () => { state.remoteMsgQuery = search.value; paintRemoteMessages(true); });
+      search.addEventListener('input', () => { state.msgQuery = search.value; paintUnifiedMessages(true); });
       if (focusSearch) { search.focus(); const v = search.value; try { search.setSelectionRange(v.length, v.length); } catch (e) { /* ignore */ } }
     }
-    $$('[data-msg-status]').forEach(sel => sel.addEventListener('change', () => updateRemoteMessageStatus(sel.dataset.msgStatus, sel.value)));
-    $$('[data-msg-del]').forEach(b => b.addEventListener('click', () => deleteRemoteMessage(b.dataset.msgDel)));
-    $$('[data-msg-view]').forEach(b => b.addEventListener('click', () => showRemoteMessage(b.dataset.msgView)));
+    $$('[data-u-msg-status]', box).forEach(sel => sel.addEventListener('change', () => updateUnifiedMessageStatus(sel.dataset.uMsgStatus, sel.dataset.uMsgId, sel.value)));
+    $$('[data-u-msg-view]', box).forEach(b => b.addEventListener('click', () => {
+      const [source, id] = b.dataset.uMsgView.split(/:(.*)/);
+      showUnifiedMessage(source, id);
+    }));
+    $$('[data-u-msg-del]', box).forEach(b => b.addEventListener('click', () => {
+      const [source, id] = b.dataset.uMsgDel.split(/:(.*)/);
+      deleteUnifiedMessage(source, id);
+    }));
+  }
+
+  function updateUnifiedMessageStatus(source, id, value){
+    if (source === 'remote') { updateRemoteMessageStatus(id, value); return; }
+    const m = (db().messages || []).find(x => String(x.id) === String(id));
+    if (!m) return;
+    m.read = value === 'read';
+    m.status = m.read ? 'مقروء' : 'جديد';
+    unifiedSaveLocal(m.read ? 'تم تعليم الرسالة كمقروءة' : 'تم تعليم الرسالة كجديدة');
+    paintUnifiedMessages();
+  }
+
+  function deleteUnifiedMessage(source, id){
+    if (source === 'remote') { deleteRemoteMessage(id); return; }
+    if (!confirm('حذف هذه الرسالة من هذا المتصفح؟')) return;
+    const d = db();
+    d.messages = (d.messages || []).filter(x => String(x.id) !== String(id));
+    unifiedSaveLocal('تم حذف الرسالة');
+    paintUnifiedMessages();
+  }
+
+  function showUnifiedMessage(source, id){
+    if (source === 'remote') showRemoteMessage(id);
+    else showLocalMessage(id);
+  }
+
+  function showLocalMessage(id){
+    const m = (db().messages || []).find(x => String(x.id) === String(id));
+    if (!m) return;
+    const read = localMsgRead(m);
+    openModal(`
+      <div class="modal__head">
+        <div><h2 style="font-size:1.18rem">رسالة ${esc(m.name || 'زبون')}</h2><p class="muted" style="margin-top:4px">${esc(m.createdAt ? fmtDate(m.createdAt) : '')}</p></div>
+        <span class="badge badge--${read ? 'blue' : 'gold'}">${read ? 'مقروء' : 'جديد'}</span>
+      </div>
+      <div class="detail-list">
+        <div class="detail-row"><span>المرسل</span><b>${esc(m.name || '—')}</b></div>
+        <div class="detail-row"><span>الجوال</span><b dir="ltr">${esc(m.phone || '—')}</b></div>
+      </div>
+      <div class="msg-full">${esc(m.message || '—')}</div>
+      <div class="modal__actions">
+        <select class="status-select status-select--${read ? 'blue' : 'gold'}" id="modalLocalMsgStatus" data-id="${esc(m.id)}">
+          <option value="new" ${read ? '' : 'selected'}>جديد</option>
+          <option value="read" ${read ? 'selected' : ''}>مقروء</option>
+        </select>
+        ${m.phone ? `<a class="btn btn--gold" href="https://wa.me/${esc(String(m.phone).replace(/[^0-9]/g,''))}" target="_blank" rel="noopener">${icon('i-whatsapp')} رد واتساب</a>` : ''}
+        <button class="btn btn--soft-danger" type="button" id="modalLocalMsgDel">${icon('i-trash')} حذف</button>
+        <button class="btn btn--ghost" type="button" data-close-modal>إغلاق</button>
+      </div>
+    `);
+    $('#modalLocalMsgStatus')?.addEventListener('change', (e) => { updateUnifiedMessageStatus('local', e.target.dataset.id, e.target.value); closeModal(); });
+    $('#modalLocalMsgDel')?.addEventListener('click', () => { deleteUnifiedMessage('local', m.id); closeModal(); });
+    if (!read) updateUnifiedMessageStatus('local', m.id, 'read');
   }
 
   function updateRemoteMessageStatus(key, status){
@@ -510,9 +684,9 @@
     const row = (state.remoteMessages || []).find(r => remoteMsgKey(r) === String(key));
     if (row) row.status = status;
     if (RT.pushRemote) { try { RT.pushRemote('updateMessage', { createdAt: row ? row.createdAt : '', phone: row ? row.phone : '', status: status }); } catch (e) { /* ignore */ } }
-    paintRemoteMessages();
+    paintUnifiedMessages();
     toast('تم تحديث حالة الرسالة إلى «' + status + '»');
-    setTimeout(() => { if ($('#remoteMsgsBox')) loadRemoteMessages(); }, 2600);
+    setTimeout(() => { if ($('#messagesBox')) loadRemoteMessages(); }, 2600);
   }
 
   function deleteRemoteMessage(key){
@@ -522,9 +696,9 @@
     if (!confirm('حذف رسالة ' + (row.name || row.phone || '') + ' من جدول Google نهائيًا؟\nلا يمكن التراجع عن الحذف.')) return;
     state.remoteMessages = (state.remoteMessages || []).filter(r => remoteMsgKey(r) !== String(key));
     if (RT.pushRemote) { try { RT.pushRemote('deleteMessage', { createdAt: row.createdAt, phone: row.phone }); } catch (e) { /* ignore */ } }
-    paintRemoteMessages();
+    paintUnifiedMessages();
     toast('تم حذف الرسالة من الجدول');
-    setTimeout(() => { if ($('#remoteMsgsBox')) loadRemoteMessages(); }, 2600);
+    setTimeout(() => { if ($('#messagesBox')) loadRemoteMessages(); }, 2600);
   }
 
   function showRemoteMessage(key){
@@ -602,57 +776,93 @@
 
   /* Messages */
   function renderMessages(){
-    const msgs = db().messages||[];
-    const unread = msgs.filter(m=>!m.read).length;
     $("#content").innerHTML =
-      pageHead('الرسائل','رسائل الزبائن الحقيقية من Google Sheets + الرسائل المحفوظة في هذا المتصفح.') +
-      `<div class="card"><div class="card__head"><h2>${icon('i-database')} رسائل الزبائن — Google Sheets</h2><span class="badge badge--green" id="remoteMsgsCountBadge">…</span><span class="spacer"></span><button class="btn btn--ghost btn--sm" type="button" id="refreshRemoteMsgs">${icon('i-refresh')} تحديث</button></div>
-        <div class="card__body card__body--flush"><div class="note" style="margin:14px">${icon('i-check')}<span>هذه الرسائل الحقيقية الواردة من الزوار عبر الموقع. يمكنك تصفيتها، تعليمها كمقروءة، أو حذفها.</span></div><div id="remoteMsgsBox"></div></div></div>` +
-      `<div class="card" style="margin-top:18px"><div class="card__head"><h2>رسائل هذا المتصفح (محلية)</h2><span class="badge badge--gray">${msgs.length}</span>${unread?`<span class="badge badge--gold">${unread} غير مقروءة</span>`:''}<span class="spacer"></span></div>
-        <div class="card__body card__body--flush">${msgs.length?`<div class="table-wrap"><table class="data"><thead><tr><th>التاريخ</th><th>المرسل</th><th>الرسالة</th><th>الحالة</th><th></th></tr></thead><tbody>
-          ${msgs.map(m=>`<tr><td class="muted num">${esc(fmtDate(m.createdAt))}</td><td><div class="customer-cell"><b>${esc(m.name||'-')}</b><small>${esc(m.phone||'')}</small></div></td><td class="msg-preview">${esc(m.message||'')}</td><td>${m.read?'<span class="badge badge--gray">مقروءة</span>':'<span class="badge badge--gold">جديدة</span>'}</td><td class="cell-actions"><div class="row-actions"><button class="icon-btn" data-read-msg="${esc(m.id)}" title="تبديل">${icon('i-check')}</button><button class="icon-btn danger" data-del-msg="${esc(m.id)}" title="حذف">${icon('i-trash')}</button></div></td></tr>`).join('')}
-        </tbody></table></div>`:emptyState('i-send','لا توجد رسائل محلية','رسائل التواصل المحفوظة في هذا المتصفح ستظهر هنا. الرسائل الحقيقية في القسم أعلاه.')}</div></div>`;
-    $$('[data-read-msg]').forEach(b=>b.addEventListener('click',()=>{ const m=(db().messages||[]).find(x=>x.id===b.dataset.readMsg); if(!m) return; m.read=!m.read; commit(); }));
-    $$('[data-del-msg]').forEach(b=>b.addEventListener('click',()=>{ if(!confirm('حذف الرسالة؟')) return; const d=db(); d.messages=d.messages.filter(x=>x.id!==b.dataset.delMsg); commit('تم الحذف'); }));
-    $('#refreshRemoteMsgs')?.addEventListener('click', loadRemoteMessages);
+      pageHead('الرسائل','جدول واحد لكل الرسائل: رسائل Google Sheets والرسائل المحلية، مع البحث والتصفية والقراءة والحذف.') +
+      `<div class="card"><div class="card__head"><h2>${icon('i-database')} جميع الرسائل</h2><span class="badge badge--green" id="messagesCountBadge">…</span><span class="spacer"></span><button class="btn btn--ghost btn--sm" type="button" id="refreshMessagesBtn">${icon('i-refresh')} تحديث</button></div>
+        <div class="card__body card__body--flush"><div id="messagesBox"></div></div></div>`;
+    $('#refreshMessagesBtn')?.addEventListener('click', loadRemoteMessages);
+    paintUnifiedMessages();
     loadRemoteMessages();
   }
 
-  /* Products */
-  function filteredProducts(){
+  /* Products + dedicated bridal/soap sections */
+  const PRODUCT_SECTIONS = {
+    bridal: {
+      category: 'c5', name: 'مسكات العرايس', slug: 'bridal', palette: 'rose',
+      desc: 'مسكات الورود وتوزيعات العرايس — أضف وعدّل الصور والأسعار والكميات، وفعّل خيار «فكرة خاصة» ليخبرك الزبون بتفاصيل مسكته.',
+      categoryDesc: 'مسكات ورود وتوزيعات أنيقة للعرايس',
+      queryKey: 'bridalQuery', addLabel: 'مسكة جديدة'
+    },
+    soap: {
+      category: 'c6', name: 'الصابون', slug: 'soap', palette: 'ivory',
+      desc: 'الصابون الطبيعي المصنوع يدويًا — أضف وعدّل الأنواع والأسعار والكميات والصور والروائح.',
+      categoryDesc: 'صابون طبيعي مصنوع يدويًا بزيوت عطرية',
+      queryKey: 'soapQuery', addLabel: 'صابونة جديدة'
+    },
+  };
+
+  function ensureSectionCategory(cfg){
+    const d = db();
+    d.categories = d.categories || [];
+    if (d.categories.some(c => c.id === cfg.category)) return;
+    d.categories.push({
+      id: cfg.category, name: cfg.name, slug: cfg.slug,
+      desc: cfg.categoryDesc || '', palette: cfg.palette || 'rose', hidden: false
+    });
+    RT.commit();
+  }
+
+  function filteredProducts(fixedCat, queryKey){
     const d=db(); let list=(d.products||[]).slice();
-    if (state.productCat!=='all') list=list.filter(p=>p.category===state.productCat);
-    const q=(state.productQuery||'').trim().toLowerCase();
-    if(q) list=list.filter(p => (p.name||'').toLowerCase().includes(q) || (p.en||'').toLowerCase().includes(q) || (p.desc||'').toLowerCase().includes(q));
+    const cat = fixedCat || state.productCat;
+    if (cat && cat !== 'all') list=list.filter(p=>p.category===cat);
+    const q=((queryKey ? state[queryKey] : state.productQuery)||'').trim().toLowerCase();
+    if(q) list=list.filter(p => (p.name||'').toLowerCase().includes(q) || (p.en||'').toLowerCase().includes(q) || (p.desc||'').toLowerCase().includes(q) || (p.sku||'').toLowerCase().includes(q));
     return list;
   }
-  function renderProducts(){
-    const d=db(); const cats=d.categories||[]; const products=filteredProducts(); const all=(d.products||[]);
+
+  function renderProducts(){ renderProductSection(null); }
+  function renderBridal(){ renderProductSection(PRODUCT_SECTIONS.bridal); }
+  function renderSoap(){ renderProductSection(PRODUCT_SECTIONS.soap); }
+
+  function renderProductSection(cfg){
+    const fixedCat = cfg ? cfg.category : null;
+    if (fixedCat) ensureSectionCategory(cfg);
+    const d=db(); const cats=d.categories||[];
+    const all = fixedCat ? (d.products||[]).filter(p=>p.category===fixedCat) : (d.products||[]);
+    const products=filteredProducts(fixedCat, cfg && cfg.queryKey);
+    const queryKey = (cfg && cfg.queryKey) || 'productQuery';
+    const title = cfg ? cfg.name : 'المنتجات';
+    const desc = cfg ? cfg.desc : 'أضف وعدّل الأسعار والكميات والصور والروائح والألوان — التغييرات تُحفظ محليًا ويمكن نشرها للجميع.';
     $("#content").innerHTML =
-      pageHead('المنتجات','أضف وعدّل الأسعار والكميات والصور والروائح والألوان — التغييرات تُحفظ محليًا ويمكن نشرها للجميع.', `<button class="btn btn--gold" type="button" id="addProductBtn">${icon('i-plus')} منتج جديد</button>`) +
+      pageHead(title, desc, `<button class="btn btn--gold" type="button" id="addProductBtn">${icon('i-plus')} ${esc(cfg ? cfg.addLabel : 'منتج جديد')}</button>`) +
       `<div class="card">
         <div class="toolbar">
-          <div class="toolbar__search">${icon('i-search')}<input type="search" id="productSearch" placeholder="ابحث باسم المنتج…" value="${esc(state.productQuery)}"></div>
-          <select id="productCatFilter"><option value="all">كل المجموعات (${all.length})</option>${cats.map(c=>`<option value="${esc(c.id)}" ${state.productCat===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
+          <div class="toolbar__search">${icon('i-search')}<input type="search" id="productSearch" placeholder="ابحث باسم المنتج…" value="${esc(state[queryKey]||'')}"></div>
+          ${fixedCat
+            ? `<span class="badge badge--gray">قسم: ${esc(title)}</span>`
+            : `<select id="productCatFilter"><option value="all">كل المجموعات (${all.length})</option>${cats.map(c=>`<option value="${esc(c.id)}" ${state.productCat===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`}
           <span class="toolbar__count">${products.length} منتج</span>
         </div>
-        <div class="card__body card__body--flush">${products.length?`<div class="table-wrap"><table class="data"><thead><tr><th>المنتج</th><th>المجموعة</th><th>السعر</th><th>المخزون</th><th>مفعّل</th><th>ظاهر</th><th></th></tr></thead><tbody>
-          ${products.map(p=>{ const c=cats.find(x=>x.id===p.category); const imageCount=RT.productImages(p).length; return `<tr><td><div class="cell-product"><img src="${esc(RT.productImage(p))}" alt="" loading="lazy"><div><b>${esc(p.name||'')}</b><small>${esc(p.desc||'')}</small><small class="muted">${imageCount>1?imageCount+' صور · ':''}${(RT.productScentOptions(p).length||0)} روائح · ${(RT.productColorOptions(p).length||0)} ألوان</small></div></div></td><td><span class="badge badge--gray">${esc(c?.name||'-')}</span></td><td class="num strong">${money(p.price)}</td><td class="num"><span class="badge ${(Number(p.stock)||0)>0?'badge--green':'badge--red'}">${esc(p.stock||0)}</span></td><td><label class="switch" title="تفعيل"><input type="checkbox" data-toggle-prod="${esc(p.id)}" ${p.active!==false?'checked':''}><i></i></label></td><td><label class="switch" title="إظهار في المتجر"><input type="checkbox" data-hide-prod="${esc(p.id)}" ${p.hidden===true?'':'checked'}><i></i></label></td><td class="cell-actions"><div class="row-actions"><button class="icon-btn" data-edit-prod="${esc(p.id)}" title="تعديل">${icon('i-edit')}</button><button class="icon-btn danger" data-del-prod="${esc(p.id)}" title="حذف">${icon('i-trash')}</button></div></td></tr>`; }).join('')}
-        </tbody></table></div>`:emptyState('i-box','لا توجد منتجات','أضف منتجًا جديدًا ليظهر هنا وفي المتجر.')}</div>
+        <div class="card__body card__body--flush">${products.length?`<div class="table-wrap"><table class="data"><thead><tr><th>المنتج</th>${fixedCat?'':'<th>المجموعة</th>'}<th>السعر</th><th>المخزون</th><th>مفعّل</th><th>ظاهر</th><th></th></tr></thead><tbody>
+          ${products.map(p=>{ const c=cats.find(x=>x.id===p.category); const imageCount=RT.productImages(p).length; return `<tr><td><div class="cell-product"><img src="${esc(RT.productImage(p))}" alt="" loading="lazy"><div><b>${esc(p.name||'')}</b><small>${esc(p.desc||'')}</small><small class="muted">${imageCount>1?imageCount+' صور · ':''}${(RT.productScentOptions(p).length||0)} روائح · ${(RT.productColorOptions(p).length||0)} ألوان${RT.productAllowsCustom(p)?' · فكرة خاصة':''}</small></div></div></td>${fixedCat?'':`<td><span class="badge badge--gray">${esc(c?.name||'-')}</span></td>`}<td class="num strong">${money(p.price)}</td><td class="num"><span class="badge ${(Number(p.stock)||0)>0?'badge--green':'badge--red'}">${esc(p.stock||0)}</span></td><td><label class="switch" title="تفعيل"><input type="checkbox" data-toggle-prod="${esc(p.id)}" ${p.active!==false?'checked':''}><i></i></label></td><td><label class="switch" title="إظهار في المتجر"><input type="checkbox" data-hide-prod="${esc(p.id)}" ${p.hidden===true?'':'checked'}><i></i></label></td><td class="cell-actions"><div class="row-actions"><button class="icon-btn" data-edit-prod="${esc(p.id)}" title="تعديل">${icon('i-edit')}</button><button class="icon-btn danger" data-del-prod="${esc(p.id)}" title="حذف">${icon('i-trash')}</button></div></td></tr>`; }).join('')}
+        </tbody></table></div>`:emptyState('i-box','لا توجد منتجات في هذا القسم','اضغط زر الإضافة بالأعلى لإنشاء أول منتج.')}</div>
       </div>`;
-    $('#addProductBtn').onclick=()=>openProductModal(null);
-    $('#productSearch').oninput=e=>{ state.productQuery=e.target.value; renderProducts(); };
-    $('#productCatFilter').onchange=e=>{ state.productCat=e.target.value; renderProducts(); };
-    $$('[data-edit-prod]').forEach(b=>b.addEventListener('click',()=>openProductModal(b.dataset.editProd)));
+    $('#addProductBtn').onclick=()=>openProductModal(null, fixedCat);
+    $('#productSearch').oninput=e=>{ state[queryKey]=e.target.value; renderProductSection(cfg); };
+    $('#productCatFilter')?.addEventListener('change', e=>{ state.productCat=e.target.value; renderProductSection(cfg); });
+    $$('[data-edit-prod]').forEach(b=>b.addEventListener('click',()=>openProductModal(b.dataset.editProd, fixedCat)));
     $$('[data-del-prod]').forEach(b=>b.addEventListener('click',()=>{ if(!confirm('حذف المنتج؟')) return; const d=db(); d.products=d.products.filter(x=>x.id!==b.dataset.delProd); commit('تم حذف المنتج'); }));
     $$('[data-toggle-prod]').forEach(inp=>inp.addEventListener('change',()=>{ const p=(db().products||[]).find(x=>x.id===inp.dataset.toggleProd); if(p){ p.active=inp.checked; commit(); } }));
     $$('[data-hide-prod]').forEach(inp=>inp.addEventListener('change',()=>{ const p=(db().products||[]).find(x=>x.id===inp.dataset.hideProd); if(p){ p.hidden=!inp.checked; commit(inp.checked?'المنتج ظاهر في المتجر':'المنتج مخفي عن المتجر'); } }));
   }
-  function openProductModal(id){
+  function openProductModal(id, defaultCat){
     const d=db(); const cats=d.categories||[];
+    const newCat = defaultCat || cats[0]?.id || 'c1';
     const p = id ? (d.products||[]).find(x=>x.id===id) : {
-      id:uid('p'),name:'',en:'',category:cats[0]?.id||'c1',price:0,compareAt:0,stock:0,palette:'rose',
+      id:uid('p'),name:'',en:'',category:newCat,price:0,compareAt:0,stock:0,palette:'rose',
       scent:'',desc:'',sku:'',weight:'',burnTime:'',image:'',images:[],scentOptions:[],colorOptions:[],
+      customNote:newCat==='c5',
       hidden:false,active:true,featured:false,bestseller:false,createdAt:new Date().toISOString()
     };
     if(!p) return;
@@ -720,7 +930,9 @@
           <label class="checkbox-row"><input type="checkbox" id="pmHidden" ${p.hidden===true?'checked':''}> مخفي عن المتجر</label>
           <label class="checkbox-row"><input type="checkbox" id="pmFeatured" ${p.featured?'checked':''}> مميز</label>
           <label class="checkbox-row"><input type="checkbox" id="pmBest" ${p.bestseller?'checked':''}> الأكثر مبيعًا</label>
+          <label class="checkbox-row"><input type="checkbox" id="pmCustom" ${RT.productAllowsCustom(p)?'checked':''}> إتاحة «فكرة خاصة» للزبون</label>
         </div>
+        <small class="muted" style="grid-column:1/-1">عند التفعيل يظهر للزبون حقل «فكرة خاصة» في نافذة المنتج — مناسب لمسكات العرايس والتوزيعات المخصصة.</small>
       </div>
       <div class="modal__actions"><button class="btn btn--gold" id="pmSave">${icon('i-save')} حفظ المنتج</button><span class="spacer"></span><button class="btn btn--ghost" data-close>إلغاء</button></div>`, {wide:true});
     renderImages();
@@ -743,6 +955,7 @@
         images: cleanImages, image: cleanImages[0]||'',
         scentOptions: $$('[data-pm-scent]:checked', $('#modalContent')).map(x=>x.dataset.pmScent),
         colorOptions: $$('[data-pm-color]:checked', $('#modalContent')).map(x=>x.dataset.pmColor),
+        customNote: $('#pmCustom').checked,
         desc: $('#pmDesc').value.trim(),
         hidden: $('#pmHidden').checked,
         active: $('#pmActive').checked, featured: $('#pmFeatured').checked, bestseller: $('#pmBest').checked,
@@ -759,17 +972,27 @@
   /* خيارات المنتجات: مكتبة الروائح والألوان + إظهار/إخفاء */
   function renderProductOptions(){
     const s=RT.settings();
-    const scents=RT.productScents().slice();
-    const colors=RT.productColors().slice();
-    const table=(kind,list)=>`<div class="card"><div class="card__head"><h2>${kind==='color'?'الألوان':'الروائح'}</h2><span class="spacer"></span><button class="btn btn--gold btn--sm" type="button" data-add-opt="${kind}">${icon('i-plus')} إضافة ${kind==='color'?'لون':'رائحة'}</button></div>
-      <div class="card__body card__body--flush">${list.length?`<div class="table-wrap"><table class="data"><thead><tr><th>الخيار</th><th>${kind==='color'?'اللون':'المعرّف'}</th><th>ظاهر للعملاء</th><th></th></tr></thead><tbody>
-      ${list.map(o=>`<tr><td><input type="text" data-opt-label="${kind}:${esc(o.id)}" value="${esc(o.label||'')}" style="max-width:220px"></td><td>${kind==='color'?`<input type="color" data-opt-hex="${kind}:${esc(o.id)}" value="${esc(o.hex||'#c47786')}" style="width:56px;height:34px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--surface)">`:`<code class="muted" dir="ltr">${esc(o.id)}</code>`}</td><td><label class="switch"><input type="checkbox" data-opt-hidden="${kind}:${esc(o.id)}" ${o.hidden===true?'':'checked'}><i></i></label></td><td class="cell-actions"><div class="row-actions"><button class="icon-btn" data-opt-save="${kind}:${esc(o.id)}" title="حفظ">${icon('i-save')}</button><button class="icon-btn danger" data-opt-del="${kind}:${esc(o.id)}" title="حذف">${icon('i-trash')}</button></div></td></tr>`).join('')}
-      </tbody></table></div>`:emptyState('i-spark','لا توجد خيارات','أضف خيارًا جديدًا ليختار منه العملاء.')}</div></div>`;
+    const allOptions = RT.productScents().map(o=>({kind:'scent', option:o}))
+      .concat(RT.productColors().map(o=>({kind:'color', option:o})));
 
     $("#content").innerHTML =
-      pageHead('خيارات المنتجات','أنشئ قوائم الروائح والألوان، وحدّد لكل منتج ما يناسبه، وأخفِ أي خيار أو منتج دون حذفه.') +
+      pageHead('خيارات المنتجات','أنشئ قوائم الروائح والألوان في جدول واحد، وحدّد لكل منتج ما يناسبه، وأخفِ أي خيار أو منتج دون حذفه.') +
       `<div class="note" style="margin-bottom:14px">${icon('i-alert')}<span>الخيار المخفي يختفي فورًا من نافذة المنتج في المتجر، ويبقى محفوظًا هنا ليعود عند تفعيله. احفظ ثم انشر <code>store-data.js</code> ليظهر للجميع.</span></div>
-      <div class="settings-grid"><div class="span-2">${table('scent',scents)}</div><div class="span-2" style="margin-top:14px">${table('color',colors)}</div></div>`;
+      <div class="card"><div class="card__head"><h2>مكتبة الخيارات</h2><span class="badge badge--gray">${allOptions.length}</span><span class="spacer"></span>
+        <button class="btn btn--ghost btn--sm" type="button" data-add-opt="scent">${icon('i-plus')} رائحة</button>
+        <button class="btn btn--gold btn--sm" type="button" data-add-opt="color">${icon('i-plus')} لون</button>
+      </div>
+      <div class="card__body card__body--flush">${allOptions.length?`<div class="table-wrap"><table class="data"><thead><tr>
+        <th>الخيار</th><th>النوع</th><th>المعرّف / اللون</th><th>ظاهر للعملاء</th><th></th>
+      </tr></thead><tbody>
+        ${allOptions.map(({kind,option:o})=>`<tr>
+          <td><input type="text" data-opt-label="${kind}:${esc(o.id)}" value="${esc(o.label||'')}" style="max-width:220px"></td>
+          <td><span class="badge badge--${kind==='color'?'blue':'gold'}">${kind==='color'?'لون':'رائحة'}</span></td>
+          <td>${kind==='color'?`<input type="color" data-opt-hex="${kind}:${esc(o.id)}" value="${esc(o.hex||'#c47786')}" style="width:56px;height:34px;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--surface)"> `:''}<code class="muted" dir="ltr">${esc(o.id)}</code></td>
+          <td><label class="switch"><input type="checkbox" data-opt-hidden="${kind}:${esc(o.id)}" ${o.hidden===true?'':'checked'}><i></i></label></td>
+          <td class="cell-actions"><div class="row-actions"><button class="icon-btn" data-opt-save="${kind}:${esc(o.id)}" title="حفظ">${icon('i-save')}</button><button class="icon-btn danger" data-opt-del="${kind}:${esc(o.id)}" title="حذف">${icon('i-trash')}</button></div></td>
+        </tr>`).join('')}
+      </tbody></table></div>`:emptyState('i-spark','لا توجد خيارات','أضف رائحة أو لونًا جديدًا ليختار منه العملاء.')}</div></div>`;
 
     function arrFor(kind){ return kind==='color' ? (s.productColors=RT.productColors()) : (s.productScents=RT.productScents()); }
     $$('[data-add-opt]').forEach(b=>b.onclick=()=>{ const kind=b.dataset.addOpt; const list=arrFor(kind); const id=uid(kind==='color'?'color':'scent'); list.push({id,label:kind==='color'?'لون جديد':'رائحة جديدة',hex:kind==='color'?'#c47786':'',hidden:false}); commit('تمت إضافة الخيار'); });
@@ -923,8 +1146,7 @@
         </div>
       </div></div>
       <div class="card" style="margin-top:18px"><div class="card__head"><h2>أعضاء الولاء</h2><span class="spacer"></span><span class="badge badge--gray" id="loyaltySourceBadge">…</span><button class="btn btn--ghost btn--sm" type="button" id="syncLoyaltyBtn">${icon('i-refresh')} إعادة احتساب</button></div>
-        <div class="card__body card__body--flush" id="loyaltyMembersBody"></div></div>
-      <div id="loyaltyExcludedCard"></div>`;
+        <div class="card__body card__body--flush" id="loyaltyMembersBody"></div></div>`;
     $('#saveLoyaltyBtn').onclick=()=>{
       s.loyalty = s.loyalty || {};
       s.loyalty.enabled = $('#lyEnabled').value !== '0';
@@ -998,22 +1220,42 @@
 
     const body = $('#loyaltyMembersBody');
     if (body) {
-      body.innerHTML = members.length
-        ? `<div class="table-wrap"><table class="data"><thead><tr><th>العميل</th><th>الهاتف</th><th>الطلبات</th><th>الإنفاق</th><th>النقاط</th><th>المستوى</th><th></th></tr></thead><tbody>
-          ${members.map(m=>`<tr><td class="strong">${esc(m.name||'عميل')}</td><td dir="ltr" class="num">${esc(m.phone||'—')}</td><td class="num">${esc(m.orders||0)}</td><td class="num">${money(m.spent||0)}</td><td class="num strong">${esc(m.points||0)}${m.manual?' <span class="badge badge--gray">يدوي</span>':''}</td><td><span class="badge ${m.level==='ذهبي'?'badge--gold':(m.level==='فضي'?'badge--blue':'badge--gray')}">${esc(m.level||RT.loyaltyLevel(m.points||0))}</span></td><td class="cell-actions"><div class="row-actions"><button class="icon-btn" data-edit-ly="${esc(String(m.phone||'').replace(/\D/g,''))}" title="تعديل النقاط">${icon('i-edit')}</button><button class="icon-btn danger" data-del-ly="${esc(String(m.phone||'').replace(/\D/g,''))}" title="حذف العميل من نظام الولاء">${icon('i-trash')}</button></div></td></tr>`).join('')}
-        </tbody></table></div>`
+      const norm = p => String(p || '').replace(/\D/g, '');
+      const activePhones = new Set(members.map(m => norm(m.phone)));
+      const activeRows = members.map(m => {
+        const phone = norm(m.phone);
+        const level = m.level || RT.loyaltyLevel(m.points || 0);
+        return `<tr>
+          <td class="strong">${esc(m.name||'عميل')}</td>
+          <td dir="ltr" class="num">${esc(m.phone||'—')}</td>
+          <td class="num">${esc(m.orders||0)}</td>
+          <td class="num">${money(m.spent||0)}</td>
+          <td class="num strong">${esc(m.points||0)}${m.manual?' <span class="badge badge--gray">يدوي</span>':''}</td>
+          <td><span class="badge ${level==='ذهبي'?'badge--gold':(level==='فضي'?'badge--blue':'badge--gray')}">${esc(level)}</span></td>
+          <td><span class="badge badge--green">نشط</span></td>
+          <td class="cell-actions"><div class="row-actions">
+            <button class="icon-btn" data-edit-ly="${esc(phone)}" title="تعديل النقاط">${icon('i-edit')}</button>
+            <button class="icon-btn danger" data-del-ly="${esc(phone)}" title="حذف العميل من نظام الولاء">${icon('i-trash')}</button>
+          </div></td>
+        </tr>`;
+      });
+      const hiddenRows = hidden.filter(p => !activePhones.has(norm(p))).map(p => `<tr>
+        <td class="strong muted">—</td>
+        <td dir="ltr" class="num">${esc(p)}</td>
+        <td class="num">—</td>
+        <td class="num">—</td>
+        <td class="num">—</td>
+        <td>—</td>
+        <td><span class="badge badge--gray">مستبعد</span></td>
+        <td class="cell-actions"><button class="btn btn--ghost btn--sm" type="button" data-restore-ly="${esc(p)}">${icon('i-refresh')} استرجاع</button></td>
+      </tr>`);
+      body.innerHTML = (activeRows.length || hiddenRows.length)
+        ? (hiddenRows.length ? `<div class="note" style="margin:14px">${icon('i-alert')}<span>العملاء المحذوفون يظهرون في نفس الجدول بحالة «مستبعد» ولا تُحتسب طلباتهم. استرجعهم من زر «استرجاع».</span></div>` : '') +
+          `<div class="table-wrap"><table class="data"><thead><tr>
+            <th>العميل</th><th>الهاتف</th><th>الطلبات</th><th>الإنفاق</th><th>النقاط</th><th>المستوى</th><th>الحالة</th><th></th>
+          </tr></thead><tbody>${activeRows.join('')}${hiddenRows.join('')}</tbody></table></div>`
         : emptyState('i-star','لا يوجد أعضاء ولاء بعد','ستظهر النقاط تلقائيًا عند وصول طلبات تحتوي على أرقام هواتف — محلية أو من Google Sheets.');
     }
-
-    const excluded = $('#loyaltyExcludedCard');
-    if (excluded) excluded.innerHTML = hidden.length
-      ? `<div class="card" style="margin-top:18px"><div class="card__head"><h2>عملاء مستبعدون</h2><span class="spacer"></span><span class="badge badge--gray">${hidden.length}</span></div><div class="card__body card__body--flush">
-        <div class="note" style="margin:14px">${icon('i-alert')}<span>هؤلاء حُذفوا من قائمة الولاء. طلباتهم القديمة لا تُحتسب، ويمكنك استرجاع أي واحد منهم.</span></div>
-        <div class="table-wrap"><table class="data"><thead><tr><th>الهاتف</th><th></th></tr></thead><tbody>
-          ${hidden.map(p=>`<tr><td dir="ltr" class="num">${esc(p)}</td><td class="cell-actions"><button class="btn btn--ghost btn--sm" type="button" data-restore-ly="${esc(p)}">${icon('i-refresh')} استرجاع</button></td></tr>`).join('')}
-        </tbody></table></div>
-      </div></div>`
-      : '';
 
     bindLoyaltyActions();
   }
@@ -1038,7 +1280,7 @@
       const phone = b.dataset.delLy;
       const m = loyaltyMemberList().find(x=>String(x.phone||'').replace(/\D/g,'')===phone);
       const label = (m && m.name) ? (m.name + ' — ' + phone) : phone;
-      if(!confirm('حذف ' + label + ' من نظام الولاء؟\nلن تُحتسب طلباته السابقة، ويمكنك استرجاعه لاحقًا من قسم «عملاء مستبعدون».')) return;
+      if(!confirm('حذف ' + label + ' من نظام الولاء؟\nلن تُحتسب طلباته السابقة، وسيظهر في نفس الجدول بحالة «مستبعد» ويمكنك استرجاعه من زر «استرجاع».')) return;
       RT.deleteLoyaltyMember ? RT.deleteLoyaltyMember(phone) : null;
       toast('تم حذف العميل من نظام الولاء', 'success');
       saveState(true); renderNav(); paintLoyalty();

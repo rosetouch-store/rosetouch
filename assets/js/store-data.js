@@ -264,13 +264,20 @@
   function productHasOptions(product) {
     return productScentOptions(product).length > 0 || productColorOptions(product).length > 0;
   }
+  function productAllowsCustom(product) {
+    if (!product) return false;
+    if (typeof product.customNote === 'boolean') return product.customNote;
+    return String(product.category) === 'c5';
+  }
   function choicesText(item) {
     const o = (item && item.options) || {};
     const scent = o.scent || (item && item.scent) || '';
     const color = o.color || (item && item.color) || '';
+    const custom = String(o.custom || (item && item.custom) || '').trim();
     const parts = [];
     if (scent) parts.push('رائحة: ' + (optionLabel('scent', scent) || scent));
     if (color) parts.push('لون: ' + (optionLabel('color', color) || color));
+    if (custom) parts.push('فكرة خاصة: ' + custom);
     return parts.join('، ');
   }
 
@@ -293,6 +300,7 @@
     }
     if (typeof p.hidden !== 'boolean') p.hidden = false;
     if (p.active == null) p.active = true;
+    if (typeof p.customNote !== 'boolean') p.customNote = String(p.category) === 'c5';
     return p;
   }
 
@@ -309,7 +317,8 @@
   // مفتاح سطر السلة: نفس المنتج + نفس الرائحة + نفس اللون = سطر واحد
   function optionKey(choices) {
     const o = choices || {};
-    return [o.scent ? 's:' + o.scent : '', o.color ? 'c:' + o.color : ''].filter(Boolean).join('|');
+    const custom = o.custom ? String(o.custom).trim() : '';
+    return [o.scent ? 's:' + o.scent : '', o.color ? 'c:' + o.color : '', custom ? 'n:' + custom : ''].filter(Boolean).join('|');
   }
   function cartLineKey(line) { return String((line && line.productId) || '') + '#' + optionKey(line && line.options); }
 
@@ -319,7 +328,9 @@
       { id: 'c1', name: 'شموع معطّرة', slug: 'scented', desc: 'شموع صويا بزيوت عطرية فاخرة', palette: 'rose' },
       { id: 'c2', name: 'شموع ديكور', slug: 'decor', desc: 'قطع فنية تزيّن المساحات', palette: 'ivory' },
       { id: 'c3', name: 'مجموعات هدايا', slug: 'gifts', desc: 'علب هدايا جاهزة بتغليف أنيق', palette: 'gold' },
-      { id: 'c4', name: 'إكسسوارات', slug: 'accessories', desc: 'قواعد، فتائل، وأدوات العناية', palette: 'wood' }
+      { id: 'c4', name: 'إكسسوارات', slug: 'accessories', desc: 'قواعد، فتائل، وأدوات العناية', palette: 'wood' },
+      { id: 'c5', name: 'مسكات العرايس', slug: 'bridal', desc: 'مسكات ورود وتوزيعات أنيقة للعرايس', palette: 'rose' },
+      { id: 'c6', name: 'الصابون', slug: 'soap', desc: 'صابون طبيعي مصنوع يدويًا بزيوت عطرية', palette: 'ivory' }
     ];
 
     const P = (id, name, en, category, price, compareAt, stock, palette, scent, notes, desc, flags) => Object.assign({
@@ -410,7 +421,27 @@
         'عنبر، قرفة، فانيلا',
         ['عنبر', 'قرفة', 'فانيلا'],
         'شمعتان كبيرتان + شمعة صغيرة في علبة كرافت مع أعواد ثقاب.',
-        {})
+        {}),
+      P('p17', 'مسكة ورد العروس', 'Bridal Rose Sachet', 'c5', 65, 0, 20, 'rose',
+        'ورد دمشقي، مسك أبيض',
+        ['ورد', 'حرير', 'لؤلؤ'],
+        'مسكة ورد فاخرة بشرائط حريرية وحبات لؤلؤ، تُجهّز يدويًا حسب فكرة العروس وألوان حفلها.',
+        { featured: true, bestseller: true, customNote: true, weight: '—', burnTime: '—' }),
+      P('p18', 'مسكة ورد صغيرة للتوزيع', 'Mini Rose Sachet', 'c5', 15, 0, 60, 'blush',
+        'ورد، ياسمين',
+        ['ورد', 'توزيعات'],
+        'مسكة صغيرة أنيقة لتوزيعات العرايس والمناسبات، مع إمكانية إضافة بطاقة اسم.',
+        { customNote: true, weight: '—', burnTime: '—' }),
+      P('p19', 'صابونة ورد دمشقي', 'Damask Rose Soap', 'c6', 25, 0, 40, 'rose',
+        'ورد دمشقي، زيت زيتون',
+        ['ورد', 'زيت زيتون', 'جليسرين'],
+        'صابونة طبيعية مصنوعة يدويًا بزيت الزيتون وماء الورد، لطيفة على البشرة وبرائحة فاخرة.',
+        { featured: true, weight: '100 جم', burnTime: '' }),
+      P('p20', 'صابونة اللافندر والشوفان', 'Lavender Oat Soap', 'c6', 22, 0, 35, 'lavender',
+        'لافندر، شوفان',
+        ['لافندر', 'شوفان', 'بشرة حساسة'],
+        'صابونة مقشرة بلطف بالشوفان وزيوت طبيعية، مناسبة للبشرة الحساسة.',
+        { weight: '100 جم', burnTime: '' })
     ];
 
     const mirror = Object.fromEntries(products.map(p => [p.id, p]));
@@ -547,6 +578,7 @@
         sheetsApiUrl: 'https://script.google.com/macros/s/AKfycbzj25Y35cBvMD5xPppM45VY9ephLWpxnh8LjvV3CGAR6cdaBcv8QQiJTo7rthrwMnQvEw/exec',
         sheetsSheetUrl: '',
         loyalty: { enabled: true, pointsRate: 10, pointValue: 0.1, hiddenPhones: [] },
+        sectionsSeededV1: true,
         productScents: defaultProductScents(),
         productColors: defaultProductColors(),
         deliveryAreas: [
@@ -586,6 +618,7 @@
   function normalize(db) {
     if (!db || typeof db !== 'object') return seed();
     const fresh = seed();
+    const hadSectionSeed = !!(db.settings && db.settings.sectionsSeededV1);
     db.settings = Object.assign(fresh.settings, db.settings || {});
     db.settings.currency = normalizeCurrency(db.settings.currency);
     if (!db.settings.loyalty || typeof db.settings.loyalty !== 'object') db.settings.loyalty = Object.assign({}, fresh.settings.loyalty);
@@ -597,6 +630,19 @@
       if (!Array.isArray(db[k])) db[k] = (Array.isArray(fresh[k]) ? fresh[k].slice() : []);
     });
     db.products.forEach(p => normalizeProduct(p, db.settings.productScents, db.settings.productColors));
+    if (!hadSectionSeed) {
+      ['c5', 'c6'].forEach(function (id) {
+        if (db.categories.some(function (c) { return c.id === id; })) return;
+        const src = fresh.categories.find(function (c) { return c.id === id; });
+        if (src) db.categories.push(Object.assign({}, src));
+      });
+      ['p17', 'p18', 'p19', 'p20'].forEach(function (id) {
+        if (db.products.some(function (p) { return p.id === id; })) return;
+        const src = fresh.products.find(function (p) { return p.id === id; });
+        if (src) db.products.push(Object.assign({}, src));
+      });
+      db.settings.sectionsSeededV1 = true;
+    }
     return db;
   }
 
@@ -911,9 +957,11 @@
     const colorIds = productColorOptions(product).map(o => String(o.id));
     const scent = raw.scent ? String(raw.scent) : '';
     const color = raw.color ? String(raw.color) : '';
+    const custom = raw.custom ? String(raw.custom).trim().slice(0, 500) : '';
     const out = {};
     if (scentIds.indexOf(scent) >= 0) out.scent = scent;
     if (colorIds.indexOf(color) >= 0) out.color = color;
+    if (custom && productAllowsCustom(product)) out.custom = custom;
     return out;
   }
 
@@ -923,7 +971,9 @@
     if (!product) return activeCart(true);
     const options = selectedChoices(product, choices);
     // المنتجات التي لها خيارات لا تُضاف إلا بعد اختيار الرائحة/اللون من نافذة المنتج
-    if (productHasOptions(product) && !optionKey(options)) return activeCart(false) || activeCart(true);
+    const needScent = productScentOptions(product).length > 0;
+    const needColor = productColorOptions(product).length > 0;
+    if ((needScent && !options.scent) || (needColor && !options.color)) return activeCart(false) || activeCart(true);
     qty = Math.max(1, Number(qty) || 1);
     const cart = activeCart(true);
     const key = cartLineKey({ productId, options });
@@ -1333,7 +1383,7 @@
   global.RT = {
     KEY, palettes, paletteKeys, candleArt, productImage, productImages,
     productScents, productColors, defaultProductScents, defaultProductColors,
-    productScentOptions, productColorOptions, productHasOptions, optionLabel, choicesText,
+    productScentOptions, productColorOptions, productHasOptions, productAllowsCustom, optionLabel, choicesText,
     normalizeProduct, isVisible, visibleCategories, visibleProducts, optionKey, cartLineKey,
     db, commit, replace, reset, exportJSON, importJSON, storageError,
     settings, currency, money, fmtDate, timeAgo, categoryName,
