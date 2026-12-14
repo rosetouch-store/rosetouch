@@ -83,16 +83,23 @@
       contact: '#contact',
       newsletter: '.newsletter'
     };
+    const db = (RT.db && RT.db()) || {};
+    const visibleCats = (db.categories || []).filter(c => RT.isVisible ? RT.isVisible(c) : !c.hidden);
     Object.keys(map).forEach(key => {
       const el = $(map[key]);
-      if (el) el.hidden = s[key] === false;
+      if (!el) return;
+      let hidden = s[key] === false;
+      // hide whole categories section if no visible categories
+      if (key === 'categories' && !hidden && visibleCats.length === 0) hidden = true;
+      el.hidden = hidden;
     });
     // hide nav/footer links pointing to hidden sections (not content cards/buttons)
     $$('#mainNav a[href^="#"], #mobileMenu a[href^="#"], .footer__links a[href^="#"], .footer__bottom-links a[href^="#"]').forEach(a => {
       const id = (a.getAttribute('href') || '').slice(1);
       const key = Object.prototype.hasOwnProperty.call(map, id) ? id : null;
       if (!key) return;
-      const hidden = s[key] === false;
+      let hidden = s[key] === false;
+      if (key === 'categories' && !hidden && visibleCats.length === 0) hidden = true;
       a.hidden = hidden;
       if (a.closest('li')) a.closest('li').hidden = hidden;
     });
@@ -193,6 +200,10 @@
         </div>
       </a>`;
     }).join('');
+    // إذا لا يوجد أقسام ظاهرة، أخفِ قسم المجموعات كاملًا (وليس المنتجات فقط)
+    const sec = document.getElementById('categories');
+    const secSettingOff = ((RT.settings && RT.settings().siteSections) || {}).categories === false;
+    if (sec) sec.hidden = secSettingOff || cats.length === 0;
   }
 
   function renderChips() {
@@ -288,6 +299,10 @@
     els.grid.innerHTML = list.map(productCard).join('');
     els.empty.hidden = list.length > 0;
     els.grid.hidden = list.length === 0;
+    // إخفاء قسم المنتجات كاملًا فقط إذا الأدمن أخفاه من إعدادات الأقسام
+    const sec = document.getElementById('products');
+    const secSettingOff = ((RT.settings && RT.settings().siteSections) || {}).products === false;
+    if (sec) sec.hidden = secSettingOff;
   }
 
   /* ---------- مناطق التوصيل ---------- */
