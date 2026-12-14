@@ -1005,17 +1005,24 @@
   function renderCategories(){
     const d=db(); const cats=d.categories||[]; const products=d.products||[];
     $("#content").innerHTML =
-      pageHead('المجموعات','إدارة تصنيفات/مجموعات المنتجات الظاهرة في المتجر.') +
+      pageHead('المجموعات / أقسام المنتجات','إدارة أقسام المنتجات (مثل الشموع، مسكات العرايس، الصابون...). يمكنك إضافة قسم، تعديل اسمه/وصفه، إخفاؤه عن المتجر، أو حذفه.', `<button class="btn btn--gold btn--sm" id="addCatBtn">${icon('i-plus')} إضافة قسم</button>`) +
       `<div class="settings-grid">
-        <div class="card span-2"><div class="card__head"><h2>المجموعات الحالية</h2><span class="spacer"></span><button class="btn btn--gold btn--sm" id="addCatBtn">${icon('i-plus')} إضافة مجموعة</button></div>
-          <div class="card__body card__body--flush">${cats.length?`<div class="table-wrap"><table class="data"><thead><tr><th>الاسم</th><th>المعرّف</th><th>الوصف</th><th>المنتجات</th><th>ظاهر</th><th></th></tr></thead><tbody>
-            ${cats.map(c=>{ const count=products.filter(p=>p.category===c.id).length; return `<tr><td><input type="text" value="${esc(c.name||'')}" data-cat-name="${esc(c.id)}" style="max-width:220px"></td><td><code class="muted" dir="ltr">${esc(c.id)}</code></td><td><input type="text" value="${esc(c.desc||'')}" data-cat-desc="${esc(c.id)}"></td><td class="num">${count}</td><td><label class="switch" title="إظهار في المتجر"><input type="checkbox" data-cat-hidden="${esc(c.id)}" ${c.hidden===true?'':'checked'}><i></i></label></td><td class="cell-actions"><div class="row-actions"><button class="icon-btn" data-cat-save="${esc(c.id)}" title="حفظ">${icon('i-save')}</button><button class="icon-btn danger" data-cat-del="${esc(c.id)}" title="${count?'انقل المنتجات أولًا':'حذف'}" ${count?'disabled':''}>${icon('i-trash')}</button></div></td></tr>`; }).join('')}
-          </tbody></table></div>`:emptyState('i-tags','لا توجد مجموعات','أضف مجموعة لتنظيم المنتجات.')}</div></div>
+        <div class="card span-2"><div class="card__head"><h2>الأقسام الحالية</h2><span class="spacer"></span><span class="badge badge--gray">${cats.length} قسم</span></div>
+          <div class="card__body card__body--flush">${cats.length?`<div class="table-wrap"><table class="data"><thead><tr><th>الاسم</th><th>المعرّف</th><th>الوصف</th><th>المنتجات</th><th>ظاهر في المتجر</th><th></th></tr></thead><tbody>
+            ${cats.map(c=>{ const count=products.filter(p=>p.category===c.id).length; return `<tr><td><input type="text" value="${esc(c.name||'')}" data-cat-name="${esc(c.id)}" style="max-width:220px"></td><td><code class="muted" dir="ltr">${esc(c.id)}</code></td><td><input type="text" value="${esc(c.desc||'')}" data-cat-desc="${esc(c.id)}"></td><td class="num">${count}</td><td><label class="switch" title="إظهار في المتجر"><input type="checkbox" data-cat-hidden="${esc(c.id)}" ${c.hidden===true?'':'checked'}><i></i></label></td><td class="cell-actions"><div class="row-actions"><button class="icon-btn" data-cat-save="${esc(c.id)}" title="حفظ">${icon('i-save')}</button><button class="icon-btn danger" data-cat-del="${esc(c.id)}" title="حذف القسم">${icon('i-trash')}</button></div></td></tr>`; }).join('')}
+          </tbody></table></div>`:emptyState('i-tags','لا توجد أقسام','أضف قسمًا لتنظيم المنتجات (مثال: شموع، مسكات العرايس، صابون).')}</div></div>
+        <div class="card span-2"><div class="card__body"><div class="note">${icon('i-alert')}<span>حذف قسم لا يحذف منتجاته؛ المنتجات ستبقى موجودة ويمكن نقلها لقسم آخر من صفحة المنتجات. لإخفاء قسم مؤقتًا استخدم مفتاح «ظاهر في المتجر».</span></div></div></div>
       </div>`;
-    $('#addCatBtn').onclick=()=>{ db().categories.push({id:uid('c'),name:'مجموعة جديدة',slug:'new',desc:'',palette:'rose',hidden:false}); commit('تمت إضافة مجموعة'); };
-    $$('[data-cat-save]').forEach(b=>b.addEventListener('click',()=>{ const id=b.dataset.catSave; const c=(db().categories||[]).find(x=>x.id===id); if(!c) return; c.name=$(`[data-cat-name="${id}"]`).value.trim()||c.name; c.desc=$(`[data-cat-desc="${id}"]`).value.trim(); const vis=$(`[data-cat-hidden="${id}"]`); if(vis) c.hidden=!vis.checked; commit('تم حفظ المجموعة'); }));
-    $$('[data-cat-hidden]').forEach(inp=>inp.addEventListener('change',()=>{ const c=(db().categories||[]).find(x=>x.id===inp.dataset.catHidden); if(c){ c.hidden=!inp.checked; commit(inp.checked?'المجموعة ظاهرة في المتجر':'المجموعة مخفية عن المتجر'); } }));
-    $$('[data-cat-del]').forEach(b=>b.addEventListener('click',()=>{ if(b.disabled) return; if(!confirm('حذف المجموعة؟')) return; const d=db(); d.categories=d.categories.filter(x=>x.id!==b.dataset.catDel); commit('تم حذف المجموعة'); }));
+    $('#addCatBtn').onclick=()=>{
+      const name = prompt('اسم القسم الجديد (مثال: شموع، توزيعات، صابون):', 'قسم جديد');
+      if(!name) return;
+      const id = uid('c');
+      db().categories.push({id,name:name.trim(),slug:name.trim().toLowerCase().replace(/\s+/g,'-').slice(0,30)||id,desc:'',palette:'rose',hidden:false});
+      commit('تمت إضافة القسم');
+    };
+    $$('[data-cat-save]').forEach(b=>b.addEventListener('click',()=>{ const id=b.dataset.catSave; const c=(db().categories||[]).find(x=>x.id===id); if(!c) return; c.name=$(`[data-cat-name="${id}"]`).value.trim()||c.name; c.desc=$(`[data-cat-desc="${id}"]`).value.trim(); const vis=$(`[data-cat-hidden="${id}"]`); if(vis) c.hidden=!vis.checked; commit('تم حفظ القسم'); }));
+    $$('[data-cat-hidden]').forEach(inp=>inp.addEventListener('change',()=>{ const c=(db().categories||[]).find(x=>x.id===inp.dataset.catHidden); if(c){ c.hidden=!inp.checked; commit(inp.checked?'القسم ظاهر في المتجر':'القسم مخفي عن المتجر'); } }));
+    $$('[data-cat-del]').forEach(b=>b.addEventListener('click',()=>{ const id=b.dataset.catDel; const d=db(); const count=(d.products||[]).filter(p=>p.category===id).length; if(!confirm('حذف هذا القسم؟'+(count?`\nيوجد ${count} منتج ضمنه وسيبقى بدون قسم (يمكن نقله لاحقًا).`:''))) return; d.categories=(d.categories||[]).filter(x=>x.id!==id); (d.products||[]).forEach(p=>{ if(p.category===id) p.category=''; }); commit('تم حذف القسم'); }));
   }
 
   /* Offers */
@@ -1331,12 +1338,35 @@
           <div class="note">${icon('i-alert')}<span>بعد ضبط الرابط تُرسَل الطلبات والرسائل تلقائيًا إلى الجدول وتظهر في «الطلبات» و«الرسائل». خطوات الإعداد كاملة في ملف <b>GOOGLE-SHEETS.md</b>.</span></div>
           <button class="btn btn--ghost btn--sm mt-14" type="button" id="testSheetsBtn">${icon('i-refresh')} اختبار الاتصال</button>
         `, '', true)}
+        ${card('أقسام الموقع (إظهار/إخفاء)','i-eye',`
+          <div class="form-grid">
+            ${[
+              ['categories','مجموعات المنتجات'],
+              ['products','قسم المنتجات/المتجر'],
+              ['offer','قسم العرض الخاص'],
+              ['favors','قسم توزيعات المناسبات'],
+              ['about','قسم قصتنا'],
+              ['reviews','قسم آراء العملاء'],
+              ['faq','قسم الأسئلة الشائعة'],
+              ['track','قسم تتبّع الطلب'],
+              ['contact','قسم تواصل معنا'],
+              ['newsletter','شريط التواصل السريع (النشرة)']
+            ].map(([k,label])=>`
+              <label class="toggle-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid rgba(0,0,0,.06)">
+                <span>${label}</span>
+                <label class="switch"><input type="checkbox" data-site-section="${k}" ${(s.siteSections&&s.siteSections[k]===false)?'':'checked'}><i></i></label>
+              </label>`).join('')}
+          </div>
+          <div class="note mt-14">${icon('i-alert')}<span>إخفاء القسم يزيله من واجهة المتجر للزبائن، ويمكنك إظهاره لاحقًا من هنا. لتتبّع الطلب: يحتاج العميل رقم الطلب ورقم الهاتف.</span></div>
+        `, '', true)}
       </div>
       <div class="flex mt-20" style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn--gold" id="saveSettingsBtn">${icon('i-save')} حفظ الإعدادات</button><a class="btn btn--ghost" href="../index.html" target="_blank" rel="noopener">${icon('i-external')} معاينة الموقع</a></div>`;
     $('#saveSettingsBtn').onclick=()=>{
       const s=RT.settings();
       $$('[data-s]').forEach(inp=>{ s[inp.dataset.s]=inp.value; });
       s.currency = RT.normalizeCurrency ? RT.normalizeCurrency(s.currency) : (s.currency||'₪');
+      s.siteSections = s.siteSections || {};
+      $$('[data-site-section]').forEach(inp=>{ s.siteSections[inp.dataset.siteSection] = inp.checked; });
       commit('تم حفظ إعدادات الموقع');
     };
     $('#testSheetsBtn').onclick=async ()=>{

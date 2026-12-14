@@ -579,6 +579,18 @@
         sheetsSheetUrl: '',
         loyalty: { enabled: true, pointsRate: 10, pointValue: 0.1, hiddenPhones: [] },
         sectionsSeededV1: true,
+        siteSections: {
+          categories: true,
+          products: true,
+          offer: true,
+          favors: true,
+          about: true,
+          reviews: true,
+          faq: true,
+          track: true,
+          contact: true,
+          newsletter: true
+        },
         productScents: defaultProductScents(),
         productColors: defaultProductColors(),
         deliveryAreas: [
@@ -623,6 +635,8 @@
     db.settings.currency = normalizeCurrency(db.settings.currency);
     if (!db.settings.loyalty || typeof db.settings.loyalty !== 'object') db.settings.loyalty = Object.assign({}, fresh.settings.loyalty);
     db.settings.loyalty = Object.assign({}, fresh.settings.loyalty, db.settings.loyalty);
+    if (!db.settings.siteSections || typeof db.settings.siteSections !== 'object') db.settings.siteSections = Object.assign({}, fresh.settings.siteSections);
+    db.settings.siteSections = Object.assign({}, fresh.settings.siteSections, db.settings.siteSections);
     if (!Array.isArray(db.settings.deliveryAreas) || !db.settings.deliveryAreas.length) db.settings.deliveryAreas = fresh.settings.deliveryAreas.slice();
     if (!Array.isArray(db.settings.productScents) || !db.settings.productScents.length) db.settings.productScents = fresh.settings.productScents.slice();
     if (!Array.isArray(db.settings.productColors) || !db.settings.productColors.length) db.settings.productColors = fresh.settings.productColors.slice();
@@ -690,6 +704,11 @@
       window.dispatchEvent(new CustomEvent('rosetouch:change', { detail: { source: 'self' } }));
     } catch (e) { /* ignore */ }
     return lastError;
+  }
+
+  function sectionEnabled(key) {
+    const s = settings().siteSections || {};
+    return s[key] !== false;
   }
 
   function replace(next) {

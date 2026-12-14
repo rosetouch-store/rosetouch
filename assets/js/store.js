@@ -69,6 +69,38 @@
   }
 
   /* ---------- الإعدادات ---------- */
+  function applySectionVisibility() {
+    const s = (RT.settings && RT.settings().siteSections) || {};
+    const map = {
+      categories: '#categories',
+      products: '#products',
+      offer: '#offer',
+      favors: '#favors',
+      about: '#about',
+      reviews: '#reviews',
+      faq: '#faq',
+      track: '#track',
+      contact: '#contact',
+      newsletter: '.newsletter'
+    };
+    Object.keys(map).forEach(key => {
+      const el = $(map[key]);
+      if (el) el.hidden = s[key] === false;
+    });
+    // hide nav/footer links pointing to hidden sections (not content cards/buttons)
+    $$('#mainNav a[href^="#"], #mobileMenu a[href^="#"], .footer__links a[href^="#"], .footer__bottom-links a[href^="#"]').forEach(a => {
+      const id = (a.getAttribute('href') || '').slice(1);
+      const key = Object.prototype.hasOwnProperty.call(map, id) ? id : null;
+      if (!key) return;
+      const hidden = s[key] === false;
+      a.hidden = hidden;
+      if (a.closest('li')) a.closest('li').hidden = hidden;
+    });
+    // hero CTA goes to products
+    const heroCta = $('#heroCta');
+    if (heroCta) heroCta.style.display = (s.products === false ? 'none' : '');
+  }
+
   function applySettings() {
     const s = RT.settings();
     const set = (sel, text) => { const el = $(sel); if (el) el.textContent = text; };
@@ -175,7 +207,8 @@
   function filteredProducts() {
     const db = RT.db();
     const favs = RT.favorites();
-    let list = db.products.filter(p => RT.isVisible(p));
+    const hiddenCats = new Set((db.categories || []).filter(c => c && c.hidden === true).map(c => c.id));
+    let list = db.products.filter(p => RT.isVisible(p) && !(p.category && hiddenCats.has(p.category)));
     if (state.cat !== 'all') list = list.filter(p => p.category === state.cat);
     if (state.favOnly) list = list.filter(p => favs.includes(p.id));
 
@@ -1011,6 +1044,7 @@
       renderProducts();
       paintCart();
       paintFavorites();
+      applySectionVisibility();
       toast('تم تحديث بيانات المتجر');
     });
 
@@ -1157,6 +1191,8 @@
     const trackBtn = $('#successTrack');
     if (trackBtn) {
       trackBtn.addEventListener('click', () => {
+        const secHidden = ((RT.settings && RT.settings().siteSections) || {}).track === false;
+        if (secHidden) { toast('قسم تتبّع الطلب مخفي حاليًا'); return; }
         const num = ($('#successOrderNumber') && $('#successOrderNumber').textContent || '').trim();
         const phone = lastOrderPhone || (($('#checkoutForm') && $('#checkoutForm').elements.phone.value) || '').trim();
         closeModal($('#successModal'));
@@ -1343,6 +1379,7 @@
     bindEvents();
     initReveal();
     initScrollSpy();
+    applySectionVisibility();
 
     RT.getVisitorId();
     RT.track('page', { page: location.pathname.split('/').pop() || 'index.html' });
